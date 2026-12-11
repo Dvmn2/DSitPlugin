@@ -124,8 +124,11 @@ public final class SitListener implements Listener {
             sit.stop(seat, StopReason.PLUGIN, true);
             return;
         }
+        // Handle the dismount ourselves so the teleport never runs inside a vanilla dismount.
         event.setCancelled(true);
-        if (settings.get().getUp().onSneak()) {
+        if (!isSneakDismount(living)) {
+            sit.stop(seat, StopReason.PLUGIN, true);
+        } else if (settings.get().getUp().onSneak()) {
             sit.stop(seat, StopReason.GET_UP, true);
         }
     }
@@ -139,9 +142,16 @@ public final class SitListener implements Listener {
             return;
         }
         event.setCancelled(true);
-        if (settings.get().getUp().onSneak()) {
+        if (!isSneakDismount(player)) {
+            playerSit.getOff(player, StopReason.PLUGIN);
+        } else if (settings.get().getUp().onSneak()) {
             playerSit.getOff(player, StopReason.GET_UP);
         }
+    }
+
+    /** A cancellable dismount of a sneaking player is the player pressing sneak; others come from commands or plugins. */
+    private boolean isSneakDismount(LivingEntity living) {
+        return living instanceof Player player && player.isSneaking();
     }
 
     private boolean isOurOperation(Entity entity) {

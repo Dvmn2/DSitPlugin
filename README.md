@@ -29,7 +29,7 @@ Package `net.dvmn2.dsitplugin`:
 | `PluginKeys` | PDC key and role (`SEAT`, `SPACER`) of entities created by the plugin |
 | `OperationGuard` | marks entities the plugin is mounting, dismounting or teleporting, so listeners ignore own operations |
 | `WorldRules` | world blacklist/whitelist and `dsit.bypass.world` |
-| `SeatFactory` | spawns the invisible `Interaction` entities riders sit on |
+| `SeatFactory` | spawns marker armor stands (seats on blocks) and `Interaction` entities (spacers between stacked players) |
 | `SitRules` | stateless checks for a seat (blacklist, headroom, distance, ray trace) |
 | `SitManager` | seats on blocks: create, stop, validate, rotate, piston relocation |
 | `PlayerSitManager` | stacks of players: links, spacers, eject, get off |
@@ -110,24 +110,26 @@ Entities created by the plugin are non-persistent `Interaction` entities with th
 
 ## Conventions and constraints
 
-- Seats are `Interaction` entities, not armor stands. A rider attaches at the top of the hitbox minus the vanilla vehicle attachment of the player (0.6 blocks), so the seat height is controlled by `SeatFactory.BOX_HEIGHT_BLOCKS` and `SeatGeometry.ALIGN_BLOCKS`. Seat creation is isolated in `SeatFactory`; switching to another entity type is a one-class change.
+- Seats on blocks are marker armor stands: the rider attaches at the stand's position and the body follows the stand's yaw (an `Interaction` entity did not turn the rider). Spacers between stacked players are `Interaction` entities; a rider attaches at the top of their hitbox minus the vanilla vehicle attachment of the player (0.6 blocks). Seat height is controlled by `SeatGeometry.ALIGN_BLOCKS`, spacer height by `SeatFactory.SPACER_BOX_HEIGHT_BLOCKS`.
 - `OperationGuard` is mandatory around every mount, dismount and teleport the plugin performs. Without it `SitListener` and `SessionListener` would treat the plugin's own operations as foreign and stop the seat.
-- Sneaking out of a seat is handled by cancelling the `EntityDismountEvent` and stopping the seat ourselves, so the teleport to the stand-up position never runs inside a vanilla dismount.
+- Every cancellable `EntityDismountEvent` on a seat or spacer is cancelled and handled by the plugin, so the teleport to the stand-up position never runs inside a vanilla dismount. A dismount by a sneaking player is `GET_UP` (ignored if `get-up.on-sneak` is false); any other dismount (`/ride`, another plugin) is `PLUGIN`. `isCancellable()` is not used to tell sneaking from forced dismounts.
 - Block changes under a seat are caught twice: cancellable events veto the change if a listener refuses the stop; `SitManager` also compares `BlockData` with the creation snapshot every 10 ticks, which covers placement and physics. Pistons relocate seats and suppress validation for 6 ticks.
-- The crawl barrier exists only on the client (`sendBlockChange`). It is placed at Y+1 when the fractional feet height is below 40 %, otherwise at Y+2, and only if the real block there has no collision at the probe point.
+- The crawl barrier exists only on the client (`sendBlockChange`). Its bottom must lie between the swimming hitbox top (0.6 x scale) and the crouching hitbox top (1.5 x scale) above the feet, otherwise the client collides with it or is free to stand up. Only passable blocks are replaced. A barrier is a full block, so its bottom is always an integer: for scales below about 1.1, and under partial ceilings such as an upper-half trapdoor, no integer height fits and the player is not forced to crawl. A fractional collider (client-side shulker) is needed for those cases.
+- `EntityToggleSwimEvent` also fires for the plugin's own `setSwimming(true)`; the listener cancels only events that turn swimming off, otherwise the server never learns the player crawls and rubber-bands them in low gaps.
+- Pulled blocks of a sticky piston are moved towards the piston; the direction is derived from block positions because the piston block is already `moving_piston` when the retract event fires.
 - Messages are in `Lang` (RU and EN tables in code), so there are no language files and admins cannot edit or silence individual messages.
 - Intentionally dropped from the original design: WorldGuard, GriefPrevention and PlotSquared integrations, legacy language files, import of foreign data.
 - Handlers that mutate state run at `HIGH` or `HIGHEST` with `ignoreCancelled = true`; `HIGHEST` is used for the mount guard and the teleport cleanup so that later cancellation by other plugins is rare.
 
-Checks that need a running server (values come from theory and must be calibrated in game):
+Checks that need a running server:
 
-1. A seated player's hips sit on the block surface: tune `SeatFactory.BOX_HEIGHT_BLOCKS` and `SeatGeometry.ALIGN_BLOCKS`.
-2. The rider's body follows the yaw of the `Interaction` entity (rotating seats and stair seats). If it does not, replace the entity in `SeatFactory`.
-3. The spacer puts the upper rider on the lower player's head without clipping; tune `BOX_HEIGHT_BLOCKS` for spacers.
-4. `EntityDismountEvent#isCancellable()` is true for sneaking and false for forced dismounts (the code branches on it).
-5. The crawl barrier keeps the client in the swimming pose on flat ground and on slabs (fraction threshold 40 %).
-6. `org.bukkit.event.entity.EntityMountEvent` and `EntityDismountEvent` are the classes present in Paper 1.21.11 (otherwise use the `org.spigotmc.event.entity` versions).
-7. Piston push and pull carry the seat in both directions.
+1. Verified: a seated player's hips sit on the block surface (`SeatGeometry.ALIGN_BLOCKS`; recheck after the switch to armor stands).
+2. Rider follows the seat yaw (armor stand): rotating seat and stair seats.
+3. Verified: stacks of players work.
+4. Sit, then run `/ride @s dismount`: the player stands on top of the block. With `get-up.on-sneak: false` sneaking must not get the player up, while `/ride @s dismount` still must.
+5. Crawl at scale 1 on flat ground and into a 1-block gap, no rubber-banding. Known gaps: scale 0.5, and an upper-half trapdoor over an 1.8-block opening (see Conventions).
+6. Verified: `EntityMountEvent` and `EntityDismountEvent` are in `org.bukkit.event.entity`.
+7. Piston push and pull (including sticky retract) carry the seat.
 
 ## License
 
