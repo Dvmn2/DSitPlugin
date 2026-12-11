@@ -4,14 +4,16 @@ import net.dvmn2.dsitplugin.api.Seat;
 import org.bukkit.Location;
 import org.bukkit.block.Block;
 import org.bukkit.block.data.BlockData;
-import org.bukkit.entity.Interaction;
+import org.bukkit.entity.ArmorStand;
 import org.bukkit.entity.LivingEntity;
 
-/** A seat on a block: the sitting entity, the invisible seat entity and the geometry. Main thread only. */
+/**
+ * A seat on a block: the sitting entity, the invisible seat entity and the geometry. Main thread only.
+ */
 public final class SitSeat implements Seat {
 
     private final LivingEntity entity;
-    private final Interaction seatEntity;
+    private final ArmorStand seatEntity;
     private final Location returnLocation;
     private final long createdMillis;
     private final boolean rotating;
@@ -22,7 +24,7 @@ public final class SitSeat implements Seat {
     private Location standLocation;
     private long graceUntilTick;
 
-    public SitSeat(LivingEntity entity, Interaction seatEntity, Block block, Location seatLocation,
+    public SitSeat(LivingEntity entity, ArmorStand seatEntity, Block block, Location seatLocation,
                    Location standLocation, Location returnLocation, boolean rotating, long createdMillis) {
         this.entity = entity;
         this.seatEntity = seatEntity;
@@ -61,7 +63,7 @@ public final class SitSeat implements Seat {
         return createdMillis;
     }
 
-    public Interaction seatEntity() {
+    public ArmorStand seatEntity() {
         return seatEntity;
     }
 
@@ -69,12 +71,16 @@ public final class SitSeat implements Seat {
         return key;
     }
 
-    /** Returns true if the seat entity copies the yaw of the sitting entity every tick. */
+    /**
+     * Returns true if the seat entity copies the yaw of the sitting entity every tick.
+     */
     public boolean isRotating() {
         return rotating;
     }
 
-    /** Returns the block data the seat was created on (or last accepted). */
+    /**
+     * Returns the block data the seat was created on (or last accepted).
+     */
     public BlockData snapshot() {
         return snapshot;
     }
@@ -83,12 +89,16 @@ public final class SitSeat implements Seat {
         this.snapshot = snapshot;
     }
 
-    /** Returns the position the entity is moved to when it gets up (without yaw and pitch). */
+    /**
+     * Returns the position the entity is moved to when it gets up (without yaw and pitch).
+     */
     public Location standLocation() {
         return standLocation;
     }
 
-    /** Returns the tick before which block validation is skipped (a piston just moved the block). */
+    /**
+     * Returns the tick before which block validation is skipped (a piston just moved the block).
+     */
     public long graceUntilTick() {
         return graceUntilTick;
     }
@@ -97,7 +107,9 @@ public final class SitSeat implements Seat {
         this.graceUntilTick = tick;
     }
 
-    /** Moves the seat geometry to another block by the block difference. */
+    /**
+     * Moves the seat geometry to another block by the block difference.
+     */
     public void relocate(Block newBlock) {
         int dx = newBlock.getX() - block.getX();
         int dy = newBlock.getY() - block.getY();
