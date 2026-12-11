@@ -1,0 +1,226 @@
+package net.dvmn2.dsitplugin.command;
+
+import java.util.List;
+import java.util.Locale;
+import java.util.function.Supplier;
+
+import com.mojang.brigadier.Command;
+import com.mojang.brigadier.builder.LiteralArgumentBuilder;
+import com.mojang.brigadier.context.CommandContext;
+import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import com.mojang.brigadier.tree.LiteralCommandNode;
+import io.papermc.paper.command.brigadier.CommandSourceStack;
+import io.papermc.paper.command.brigadier.Commands;
+import io.papermc.paper.command.brigadier.argument.ArgumentTypes;
+import io.papermc.paper.command.brigadier.argument.resolvers.selector.PlayerSelectorArgumentResolver;
+import net.dvmn2.dsitplugin.CrawlManager;
+import net.dvmn2.dsitplugin.DSitPlugin;
+import net.dvmn2.dsitplugin.DSitSettings;
+import net.dvmn2.dsitplugin.Lang;
+import net.dvmn2.dsitplugin.Permissions;
+import net.dvmn2.dsitplugin.SitManager;
+import net.dvmn2.dsitplugin.api.CrawlResult;
+import net.dvmn2.dsitplugin.api.SitResult;
+import net.dvmn2.dsitplugin.api.ToggleType;
+import net.dvmn2.dsitplugin.storage.ToggleStore;
+import org.bukkit.command.CommandSender;
+import org.bukkit.entity.Player;
+
+/**
+ * Root commands of the plugin.
+ *
+ * <pre>
+ * /dsit                                          sit down or get up            dsit.sit
+ * /dsit toggle [on|off]                          sitting on blocks             dsit.sit.toggle
+ * /dsit toggle &lt;targets&gt; [on|off]                 same, for other players       dsit.admin
+ * /dsit playertoggle [on|off]                    sitting on players            dsit.playersit.toggle
+ * /dsit playertoggle &lt;targets&gt; [on|off]           same, for other players       dsit.admin
+ * /dsit reload                                   reload the configuration      dsit.reload
+ * /dcrawl                                        start or stop crawling        dsit.crawl
+ * /dcrawl toggle [on|off]                        automatic crawling            dsit.crawl.toggle
+ * /dcrawl toggle &lt;targets&gt; [on|off]               same, for other players       dsit.admin
+ * </pre>
+ * Short aliases: {@code /sit}, {@code /crawl}.
+ */
+public final class DSitCommand {
+
+    private static final String ARG_TARGETS = "targets";
+    private static final String SUBCOMMAND_ON = "on";
+    private static final String SUBCOMMAND_OFF = "off";
+
+    private final DSitPlugin plugin;
+    private final Supplier<DSitSettings> settings;
+    private final SitManager sit;
+    private final CrawlManager crawl;
+    private final ToggleStore toggles;
+
+    public DSitCommand(DSitPlugin plugin, Supplier<DSitSettings> settings, SitManager sit, CrawlManager crawl,
+                       ToggleStore toggles) {
+        this.plugin = plugin;
+        this.settings = settings;
+        this.sit = sit;
+        this.crawl = crawl;
+        this.toggles = toggles;
+    }
+
+    /** Builds {@code /dsit}. */
+    public LiteralCommandNode<CommandSourceStack> createSit() {
+        return Commands.literal("dsit")
+                .requires(src -> has(src, Permissions.SIT) || has(src, Permissions.SIT_TOGGLE)
+                        || has(src, Permissions.PLAYERSIT_TOGGLE) || has(src, Permissions.RELOAD)
+                        || has(src, Permissions.ADMIN))
+                .executes(this::runSit)
+                .then(Commands.literal("reload")
+                        .requires(src -> has(src, Permissions.RELOAD))
+                        .executes(this::runReload))
+                .then(toggleNode("toggle", ToggleType.SIT, Permissions.SIT_TOGGLE))
+                .then(toggleNode("playertoggle", ToggleType.PLAYER_SIT, Permissions.PLAYERSIT_TOGGLE))
+                .build();
+    }
+
+    /** Builds {@code /dcrawl}. */
+    public LiteralCommandNode<CommandSourceStack> createCrawl() {
+        return Commands.literal("dcrawl")
+                .requires(src -> has(src, Permissions.CRAWL) || has(src, Permissions.CRAWL_TOGGLE)
+                        || has(src, Permissions.ADMIN))
+                .executes(this::runCrawl)
+                .then(toggleNode("toggle", ToggleType.CRAWL, Permissions.CRAWL_TOGGLE))
+                .build();
+    }
+
+    private int runSit(CommandContext<CommandSourceStack> ctx) {
+        if (!(ctx.getSource().getExecutor() instanceof Player player)) {
+            Lang.send(ctx.getSource().getSender(), Lang.Key.ONLY_PLAYERS);
+            return 0;
+        }
+        if (!player.hasPermission(Permissions.SIT)) {
+            Lang.send(player, Lang.Key.NO_PERMISSION);
+            return 0;
+        }
+        SitResult result = sit.sitFromCommand(player);
+        Lang.Key error = switch (result) {
+            case SUCCESS, STOPPED -> null;
+            case NOT_NOW -> Lang.Key.ERROR_NOT_NOW;
+            case WORLD_DENIED -> Lang.Key.ERROR_WORLD;
+            case LOCATION_DENIED -> Lang.Key.ERROR_LOCATION;
+            case OCCUPIED -> Lang.Key.ERROR_OCCUPIED;
+            case CANCELLED, FAILED -> Lang.Key.ERROR_FAILED;
+        };
+        if (error != null) {
+            Lang.send(player, error);
+            return 0;
+        }
+        return Command.SINGLE_SUCCESS;
+    }
+
+    private int runCrawl(CommandContext<CommandSourceStack> ctx) {
+        if (!(ctx.getSource().getExecutor() instanceof Player player)) {
+            Lang.send(ctx.getSource().getSender(), Lang.Key.ONLY_PLAYERS);
+            return 0;
+        }
+        if (!player.hasPermission(Permissions.CRAWL)) {
+            Lang.send(player, Lang.Key.NO_PERMISSION);
+            return 0;
+        }
+        CrawlResult result = crawl.crawlFromCommand(player);
+        Lang.Key error = switch (result) {
+            case SUCCESS, STOPPED -> null;
+            case NOT_NOW -> Lang.Key.ERROR_NOT_NOW;
+            case WORLD_DENIED -> Lang.Key.ERROR_WORLD;
+            case CANCELLED -> Lang.Key.ERROR_FAILED;
+        };
+        if (error != null) {
+            Lang.send(player, error);
+            return 0;
+        }
+        return Command.SINGLE_SUCCESS;
+    }
+
+    private int runReload(CommandContext<CommandSourceStack> ctx) {
+        CommandSender sender = ctx.getSource().getSender();
+        if (plugin.reloadAll()) {
+            Lang.send(sender, Lang.Key.RELOADED);
+            return Command.SINGLE_SUCCESS;
+        }
+        Lang.send(sender, Lang.Key.RELOAD_CANCELLED);
+        return 0;
+    }
+
+    private LiteralArgumentBuilder<CommandSourceStack> toggleNode(String literal, ToggleType type,
+                                                                  String permission) {
+        return Commands.literal(literal)
+                .requires(src -> has(src, permission) || has(src, Permissions.ADMIN))
+                .executes(ctx -> toggleSelf(ctx, type, permission, null))
+                .then(Commands.literal(SUBCOMMAND_ON).executes(ctx -> toggleSelf(ctx, type, permission, true)))
+                .then(Commands.literal(SUBCOMMAND_OFF).executes(ctx -> toggleSelf(ctx, type, permission, false)))
+                .then(Commands.argument(ARG_TARGETS, ArgumentTypes.players())
+                        .requires(src -> has(src, Permissions.ADMIN))
+                        .executes(ctx -> toggleTargets(ctx, type, null))
+                        .then(Commands.literal(SUBCOMMAND_ON).executes(ctx -> toggleTargets(ctx, type, true)))
+                        .then(Commands.literal(SUBCOMMAND_OFF).executes(ctx -> toggleTargets(ctx, type, false))));
+    }
+
+    private int toggleSelf(CommandContext<CommandSourceStack> ctx, ToggleType type, String permission,
+                           Boolean requested) {
+        if (!(ctx.getSource().getExecutor() instanceof Player player)) {
+            Lang.send(ctx.getSource().getSender(), Lang.Key.ONLY_PLAYERS);
+            return 0;
+        }
+        if (!player.hasPermission(permission) && !player.hasPermission(Permissions.ADMIN)) {
+            Lang.send(player, Lang.Key.NO_PERMISSION);
+            return 0;
+        }
+        if (!isFeatureEnabled(type)) {
+            Lang.send(player, Lang.Key.ERROR_FEATURE_DISABLED);
+            return 0;
+        }
+        boolean value = requested != null ? requested : !toggles.get(type, player.getUniqueId());
+        toggles.set(type, player.getUniqueId(), value);
+        Lang.send(player, messageOf(type, value));
+        return Command.SINGLE_SUCCESS;
+    }
+
+    private int toggleTargets(CommandContext<CommandSourceStack> ctx, ToggleType type, Boolean requested)
+            throws CommandSyntaxException {
+        CommandSender sender = ctx.getSource().getSender();
+        List<Player> targets = ctx.getArgument(ARG_TARGETS, PlayerSelectorArgumentResolver.class)
+                .resolve(ctx.getSource());
+        if (targets.isEmpty()) {
+            Lang.send(sender, Lang.Key.ERROR_NO_TARGETS);
+            return 0;
+        }
+        if (!isFeatureEnabled(type)) {
+            Lang.send(sender, Lang.Key.ERROR_FEATURE_DISABLED);
+            return 0;
+        }
+        for (Player target : targets) {
+            boolean value = requested != null ? requested : !toggles.get(type, target.getUniqueId());
+            toggles.set(type, target.getUniqueId(), value);
+            Lang.send(target, messageOf(type, value));
+            Lang.send(sender, Lang.Key.TOGGLE_OTHER, Lang.text("feature", type.name().toLowerCase(Locale.ROOT)),
+                    Lang.text("player", target.getName()), Lang.text("state", value ? "on" : "off"));
+        }
+        return targets.size();
+    }
+
+    private boolean isFeatureEnabled(ToggleType type) {
+        DSitSettings current = settings.get();
+        return switch (type) {
+            case SIT -> true;
+            case PLAYER_SIT -> current.playerSit().allowPlayers() || current.playerSit().allowNpcs();
+            case CRAWL -> current.crawl().corridor() || current.crawl().doubleSneak();
+        };
+    }
+
+    private static Lang.Key messageOf(ToggleType type, boolean value) {
+        return switch (type) {
+            case SIT -> value ? Lang.Key.TOGGLE_SIT_ON : Lang.Key.TOGGLE_SIT_OFF;
+            case PLAYER_SIT -> value ? Lang.Key.TOGGLE_PLAYERSIT_ON : Lang.Key.TOGGLE_PLAYERSIT_OFF;
+            case CRAWL -> value ? Lang.Key.TOGGLE_CRAWL_ON : Lang.Key.TOGGLE_CRAWL_OFF;
+        };
+    }
+
+    private static boolean has(CommandSourceStack source, String permission) {
+        return source.getSender().hasPermission(permission);
+    }
+}

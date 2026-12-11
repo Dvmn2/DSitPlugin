@@ -1,0 +1,58 @@
+name: DSitPlugin
+version: '${version}'
+main: net.dvmn2.dsitplugin.DSitPlugin
+api-version: '1.21'
+description: Sit on blocks, sit on players and crawl.
+authors: [DVMN2]
+load: POSTWORLD
+softdepend: [PlaceholderAPI]
+
+permissions:
+  dsit.sit:
+    description: Use /dsit to sit down and get up
+    default: true
+  dsit.sit.click:
+    description: Sit by right-clicking the top of a block
+    default: true
+  dsit.sit.toggle:
+    description: Switch sitting on blocks on and off for yourself
+    default: true
+  dsit.playersit:
+    description: Sit on other players by right-clicking them
+    default: true
+  dsit.playersit.toggle:
+    description: Switch sitting on players on and off for yourself
+    default: true
+  dsit.crawl:
+    description: Use /dcrawl to start and stop crawling
+    default: true
+  dsit.crawl.sneak:
+    description: Start crawling automatically (corridor, double sneak)
+    default: true
+  dsit.crawl.toggle:
+    description: Switch automatic crawling on and off for yourself
+    default: true
+  dsit.kick.sit:
+    description: Take a block that another player already sits on
+    default: op
+  dsit.bypass.command:
+    description: Use blacklisted commands while sitting
+    default: false
+  dsit.bypass.world:
+    description: Ignore the world blacklist and whitelist
+    default: false
+  dsit.bypass:
+    description: All bypass permissions
+    default: false
+    children:
+      dsit.bypass.command: true
+      dsit.bypass.world: true
+  dsit.reload:
+    description: Reload the configuration
+    default: op
+  dsit.admin:
+    description: Administrative permissions (does not include bypass)
+    default: op
+    children:
+      dsit.reload: true
+      dsit.kick.sit: true

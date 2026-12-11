@@ -1,0 +1,86 @@
+# DSit configuration. Reload with /dsit reload (no restart needed).
+settings:
+  # Message language: ru, en or auto (the client language, English as fallback).
+  language: auto
+
+  integrations:
+    # Registers %dsit_...% placeholders when PlaceholderAPI is installed.
+    placeholderapi: true
+
+  get-up:
+    # Get up when taking damage.
+    on-damage: false
+    # Get up when sneaking.
+    on-sneak: true
+    # Return to the place where the player sat down instead of standing on top of the block.
+    return-to-origin: false
+    # Get up when the block under the seat is broken, burnt, exploded or replaced.
+    on-block-break: true
+
+  # Allow sitting in places that are normally refused (low ceiling, tall blocks).
+  allow-unsafe-locations: false
+  # Allow several sitters on one block. If false, only players with dsit.kick.sit can take an occupied block.
+  allow-multiple-per-block: false
+  # Seat at the centre of the block. If false, the seat is where the player stands or clicked.
+  center-on-block: true
+  # Show the "press sneak to get up" hint.
+  show-hints: true
+
+  sit:
+    # Blocks that can be sat on by right click. Entries: block, namespace:block, #tag, #namespace:tag.
+    # Optional seat height bonus and block state: "name;0.1", "name[half=bottom]", "name[half=bottom];0.1".
+    materials:
+      - "#stairs"
+      - "#slabs"
+      - "#wool_carpets"
+      - moss_carpet
+      - pale_moss_carpet
+      - snow
+    # Only the lower half of slabs and stairs can be sat on by click.
+    bottom-part-only: true
+    # Sit by click only with an empty main hand.
+    empty-hand-only: true
+    # Maximum distance to the block centre, blocks. 0 disables the limit.
+    max-distance-blocks: 0.0
+    # Initial value of the personal switch for players who never changed it.
+    default-enabled: true
+
+  playersit:
+    allow-players: true
+    allow-npcs: true
+    # Maximum number of players in one stack. 0 disables the limit.
+    max-stack: 0
+    # Sneaking throws riders off.
+    sneak-ejects: true
+    # When getting up, return to the bottom of the stack instead of staying where the rider is.
+    return-to-bottom: false
+    empty-hand-only: true
+    # Maximum distance between the players, blocks. 0 disables the limit.
+    max-distance-blocks: 0.0
+    default-enabled: true
+    # Refuse sitting on players while gliding with an elytra.
+    disable-while-gliding: false
+
+  crawl:
+    # Sneaking stops the crawl.
+    get-up-on-sneak: true
+    # Start crawling by sneaking in front of a one-block-high passage.
+    corridor: true
+    # Start crawling by sneaking twice quickly while looking down.
+    double-sneak: false
+    # Minimum pitch for the double sneak, degrees (90 is straight down).
+    double-sneak-pitch-degrees: 75
+    # Maximum time between the two sneaks, milliseconds.
+    double-sneak-window-ms: 400
+    default-enabled: true
+
+  # Worlds (by name) where the plugin is disabled.
+  world-blacklist: []
+  # If not empty, the plugin works only in these worlds.
+  world-whitelist: []
+  # Blocks that can never be sat on (same entry format as sit.materials, bonus is ignored).
+  material-blacklist: []
+  # Commands (without slash) that are refused while sitting. Namespaces such as "minecraft:" are ignored.
+  command-blacklist:
+    - skin
+    - nick
