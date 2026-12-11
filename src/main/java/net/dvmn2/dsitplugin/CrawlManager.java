@@ -21,6 +21,9 @@ import org.bukkit.Bukkit;
 import org.bukkit.GameMode;
 import org.bukkit.Location;
 import org.bukkit.Material;
+import org.bukkit.World;
+import org.bukkit.attribute.Attribute;
+import org.bukkit.attribute.AttributeInstance;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
 import org.bukkit.block.data.BlockData;
@@ -35,10 +38,12 @@ import org.jetbrains.annotations.Nullable;
  */
 public final class CrawlManager {
 
-    private static final int HIGH_FRACTION_PERCENT = 40;
-    private static final double PERCENT = 100.0;
-    private static final double LOW_PROBE_HEIGHT_BLOCKS = 1.49;
-    private static final double HIGH_PROBE_HEIGHT_BLOCKS = 2.49;
+    private static final double SWIM_HEIGHT_BLOCKS = 0.6;
+    private static final double CROUCH_HEIGHT_BLOCKS = 1.5;
+    private static final double PROBE_MARGIN_BLOCKS = 0.01;
+    private static final double FLOAT_TOLERANCE_BLOCKS = 1.0E-6;
+    private static final double MIN_SCALE = 0.0625;
+    private static final double MAX_SCALE = 16.0;
     private static final double NANOS_PER_MILLI = 1_000_000.0;
     private static final long ARM_DELAY_TICKS = 1L;
 
@@ -224,12 +229,7 @@ public final class CrawlManager {
     }
 
     private void updateBarrier(Player player, CrawlState state, Location feet) {
-        int blockY = feet.getBlockY();
-        int fraction = (int) ((feet.getY() - blockY) * PERCENT);
-        boolean high = fraction >= HIGH_FRACTION_PERCENT;
-        Block target = feet.getWorld().getBlockAt(feet.getBlockX(), blockY + (high ? 2 : 1), feet.getBlockZ());
-        double probeY = blockY + (high ? HIGH_PROBE_HEIGHT_BLOCKS : LOW_PROBE_HEIGHT_BLOCKS);
-        Location wanted = hasRealCeiling(target, feet.getX(), probeY, feet.getZ()) ? null : target.getLocation();
+        Location wanted = chooseBarrier(feet, scaleOf(player));
         Location current = state.barrier();
         if (wanted == null ? current == null : wanted.equals(current)) {
             return;
@@ -239,6 +239,40 @@ public final class CrawlManager {
             player.sendBlockChange(wanted, barrierData);
             state.setBarrier(wanted);
         }
+    }
+
+    /**
+     * Picks the block for the client-side barrier. Its bottom must be above the swimming hitbox
+     * (0.6 * scale) and below the crouching hitbox (1.5 * scale), otherwise the client either collides with it
+     * or is allowed to stand up. Only passable blocks are replaced, so no visible block disappears.
+     */
+    private @Nullable Location chooseBarrier(Location feet, double scale) {
+        double swimTop = feet.getY() + SWIM_HEIGHT_BLOCKS * scale;
+        double probeY = feet.getY() + CROUCH_HEIGHT_BLOCKS * scale - PROBE_MARGIN_BLOCKS;
+        World world = feet.getWorld();
+        int x = feet.getBlockX();
+        int z = feet.getBlockZ();
+        if (hasRealCeiling(world.getBlockAt(x, (int) Math.floor(probeY), z), feet.getX(), probeY, feet.getZ())) {
+            return null;
+        }
+        double middle = (swimTop + probeY) / 2.0;
+        Block best = null;
+        double bestDistance = Double.MAX_VALUE;
+        for (int y = (int) Math.ceil(swimTop - FLOAT_TOLERANCE_BLOCKS); y <= probeY; y++) {
+            Block candidate = world.getBlockAt(x, y, z);
+            double distance = Math.abs(y - middle);
+            if (candidate.isPassable() && distance < bestDistance) {
+                best = candidate;
+                bestDistance = distance;
+            }
+        }
+        return best == null ? null : best.getLocation();
+    }
+
+    private double scaleOf(Player player) {
+        AttributeInstance attribute = player.getAttribute(Attribute.SCALE);
+        double scale = attribute == null ? 1.0 : attribute.getValue();
+        return Math.max(MIN_SCALE, Math.min(MAX_SCALE, scale));
     }
 
     private void clearBarrier(Player player, CrawlState state) {

@@ -30,7 +30,7 @@ import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
 import org.bukkit.block.data.BlockData;
 import org.bukkit.entity.Entity;
-import org.bukkit.entity.Interaction;
+import org.bukkit.entity.ArmorStand;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
 import org.bukkit.event.player.PlayerTeleportEvent;
@@ -148,7 +148,7 @@ public final class SitManager {
         Location entityLocation = entity.getLocation();
         SeatGeometry.Placement placement = SeatGeometry.compute(block, bonus, options, entityLocation.getYaw(),
                 context.anchor(), context.feetY());
-        Interaction seatEntity = factory.spawnSeat(placement.attach());
+        ArmorStand seatEntity = factory.spawnSeat(placement.attach());
         if (seatEntity == null) {
             return SitResult.FAILED;
         }
@@ -303,7 +303,7 @@ public final class SitManager {
     /** Removes seat entities that no active seat owns. */
     public void cleanupOrphans() {
         for (World world : Bukkit.getWorlds()) {
-            for (Interaction entity : world.getEntitiesByClass(Interaction.class)) {
+            for (ArmorStand entity : world.getEntitiesByClass(ArmorStand.class)) {
                 removeIfOrphan(entity);
             }
         }
@@ -322,8 +322,8 @@ public final class SitManager {
         byBlock.computeIfAbsent(seat.key(), key -> new HashSet<>()).add(seat);
         seat.setGraceUntilTick(tickCounter + PISTON_GRACE_TICKS);
         LivingEntity entity = seat.getEntity();
-        Interaction seatEntity = seat.seatEntity();
-        Location target = seat.getSeatLocation().subtract(0.0, SeatFactory.BOX_HEIGHT_BLOCKS, 0.0);
+        ArmorStand seatEntity = seat.seatEntity();
+        Location target = seat.getSeatLocation();
         target.setYaw(seatEntity.getLocation().getYaw());
         guard.run(entity, () -> {
             seatEntity.removePassenger(entity);

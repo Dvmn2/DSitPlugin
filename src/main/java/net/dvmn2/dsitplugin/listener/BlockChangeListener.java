@@ -6,7 +6,6 @@ import java.util.List;
 import net.dvmn2.dsitplugin.SitManager;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
-import org.bukkit.block.data.type.Piston;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
@@ -25,6 +24,9 @@ import org.bukkit.event.entity.EntityExplodeEvent;
  * (placement, physics) is caught by the periodic validation in {@link SitManager}.
  */
 public final class BlockChangeListener implements Listener {
+
+    private static final BlockFace[] AXIS_FACES = {
+            BlockFace.UP, BlockFace.DOWN, BlockFace.NORTH, BlockFace.SOUTH, BlockFace.EAST, BlockFace.WEST};
 
     private final SitManager sit;
 
@@ -84,11 +86,28 @@ public final class BlockChangeListener implements Listener {
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onPistonRetract(BlockPistonRetractEvent event) {
-        if (event.getBlock().getBlockData() instanceof Piston piston) {
-            // Blocks are pulled towards the piston, against the direction it faces.
-            BlockFace pull = piston.getFacing().getOppositeFace();
-            sit.moveBlocks(event.getBlocks(), pull);
+        List<Block> blocks = event.getBlocks();
+        if (blocks.isEmpty()) {
+            return;
         }
+        // The piston block is already a moving_piston here, so its block data cannot be used.
+        // Pulled blocks always move one step towards the piston.
+        BlockFace pull = faceTowards(blocks.get(0), event.getBlock());
+        if (pull != null) {
+            sit.moveBlocks(blocks, pull);
+        }
+    }
+
+    private static BlockFace faceTowards(Block from, Block to) {
+        int dx = Integer.signum(to.getX() - from.getX());
+        int dy = Integer.signum(to.getY() - from.getY());
+        int dz = Integer.signum(to.getZ() - from.getZ());
+        for (BlockFace face : AXIS_FACES) {
+            if (face.getModX() == dx && face.getModY() == dy && face.getModZ() == dz) {
+                return face;
+            }
+        }
+        return null;
     }
 
     private void releaseAll(List<Block> blocks) {

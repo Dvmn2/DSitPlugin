@@ -51,8 +51,9 @@ public final class CrawlListener implements Listener {
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onToggleSwim(EntityToggleSwimEvent event) {
-        // The server would clear the swimming flag every tick on dry land; keep it while crawling.
-        if (event.getEntity() instanceof Player player && crawl.isCrawling(player)) {
+        // The server clears the swimming flag every tick on dry land; keep it while crawling.
+        // Events that turn swimming ON must pass, otherwise setSwimming(true) in CrawlManager is cancelled too.
+        if (!event.isSwimming() && event.getEntity() instanceof Player player && crawl.isCrawling(player)) {
             event.setCancelled(true);
         }
     }
