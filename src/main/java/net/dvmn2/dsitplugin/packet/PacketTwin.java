@@ -53,7 +53,6 @@ import org.bukkit.block.BlockFace;
 import org.bukkit.block.data.type.Bed;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
-import org.bukkit.inventory.MainHand;
 import org.bukkit.inventory.PlayerInventory;
 import org.bukkit.plugin.Plugin;
 import org.bukkit.potion.PotionEffectType;
@@ -71,7 +70,8 @@ final class PacketTwin implements Twin {
     private static final int META_POSE = 6;
     private static final int META_HAND_STATES = 8;
     private static final int META_SLEEPING_POSITION = 14;
-    private static final int META_MAIN_HAND = 15;
+    // Index 15 (main hand) is not sent: since 1.21.9 it has its own HUMANOID_ARM type, and a byte there makes the
+    // client disconnect with an "Invalid entity data item type" error. The twin always holds items in the right hand.
     private static final int META_SKIN_PARTS = 16;
 
     private static final byte FLAG_INVISIBLE = 0x20;
@@ -116,7 +116,6 @@ final class PacketTwin implements Twin {
     private int lastHeadStep = Integer.MIN_VALUE;
     private int lastPitchStep = Integer.MIN_VALUE;
     private int lastSkinParts = -1;
-    private int lastMainHand = -1;
     private boolean lastInvisible;
     private boolean destroyed;
 
@@ -314,7 +313,6 @@ final class PacketTwin implements Twin {
             data.add(new EntityData<>(META_HAND_STATES, EntityDataTypes.BYTE, HAND_STATE_SPIN_ATTACK));
         }
         data.add(new EntityData<>(META_SKIN_PARTS, EntityDataTypes.BYTE, (byte) skinParts()));
-        data.add(new EntityData<>(META_MAIN_HAND, EntityDataTypes.BYTE, mainHand()));
         return data;
     }
 
@@ -339,10 +337,6 @@ final class PacketTwin implements Twin {
 
     private int skinParts() {
         return player.getClientOption(ClientOption.SKIN_PARTS).getRaw();
-    }
-
-    private byte mainHand() {
-        return (byte) (player.getMainHand() == MainHand.LEFT ? 0 : 1);
     }
 
     private float initialPitch() {
@@ -421,16 +415,13 @@ final class PacketTwin implements Twin {
             broadcast(() -> new WrapperPlayServerEntityEquipment(twinId, equipment()));
         }
         int skin = skinParts();
-        int hand = mainHand();
         boolean invisible = player.hasPotionEffect(PotionEffectType.INVISIBILITY);
-        if (skin != lastSkinParts || hand != lastMainHand || invisible != lastInvisible) {
+        if (skin != lastSkinParts || invisible != lastInvisible) {
             lastSkinParts = skin;
-            lastMainHand = hand;
             lastInvisible = invisible;
             broadcast(() -> new WrapperPlayServerEntityMetadata(twinId, List.of(
                     new EntityData<>(META_FLAGS, EntityDataTypes.BYTE, flags()),
-                    new EntityData<>(META_SKIN_PARTS, EntityDataTypes.BYTE, (byte) skin),
-                    new EntityData<>(META_MAIN_HAND, EntityDataTypes.BYTE, mainHand()))));
+                    new EntityData<>(META_SKIN_PARTS, EntityDataTypes.BYTE, (byte) skin))));
         }
     }
 

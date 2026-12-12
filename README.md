@@ -136,7 +136,7 @@ Checks that need a running server:
 1. Seat height (`SeatGeometry.ALIGN_BLOCKS`) and the rider following the seat yaw: verified for armor stands.
 2. Pose heights, measured on the floor, a full block, a carpet and a trapdoor, at scale 0.5, 1 and 2: `LAY` and `BELLYFLOP` back or chest on the floor, `LEGS_UP` back on the floor (the marker vehicle is placed `0.6 x scale` above the twin; adjust `VEHICLE_ATTACHMENT_BLOCKS` in `PacketTwin` if the scale 2 case is off), `SPIN` standing on the floor.
 3. Lying orientation: the head is behind and the feet point where the player looked when the pose started. If reversed, swap `direction.getOppositeFace()` in `PacketTwin`.
-4. Head turning (`LAY`, `LEGS_UP` within 45 degrees; `BELLYFLOP` follows the player), equipment, skin layers, main hand, glowing and invisibility changes during a pose.
+4. Head turning (`LAY`, `LEGS_UP` within 45 degrees; `BELLYFLOP` follows the player), equipment, skin layers, glowing and invisibility changes during a pose. Known limit: the twin of a left-handed player holds items in the right hand.
 5. The nick: other players must see exactly one nick above the twin. The posing player may see a second nick above their own twin.
 6. Leaving the pose restores the real block where the fake bed was, equipment, visibility, glowing and the night-skip flag; nothing hangs in the air on other clients.
 7. Crawl with the shulker ceiling: scale 0.5, scale 2, a 1.8-block gap with an upper-half trapdoor, and walking out of the gap.
