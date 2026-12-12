@@ -2,6 +2,8 @@ package net.dvmn2.dsitplugin;
 
 import org.bukkit.Location;
 import org.bukkit.World;
+import org.bukkit.attribute.Attribute;
+import org.bukkit.attribute.AttributeInstance;
 import org.bukkit.entity.ArmorStand;
 import org.bukkit.entity.Interaction;
 import org.jetbrains.annotations.Nullable;
@@ -17,6 +19,8 @@ public final class SeatFactory {
     public static final float SPACER_BOX_WIDTH_BLOCKS = 0.1f;
     /** Hitbox height of spacer entities, blocks. The rider attaches at the top of the box. */
     public static final float SPACER_BOX_HEIGHT_BLOCKS = 0.05f;
+
+    private static final double MIN_MAX_HEALTH = 1.0;
 
     private final PluginKeys keys;
 
@@ -43,9 +47,22 @@ public final class SeatFactory {
             spawned.setInvulnerable(true);
             spawned.setSilent(true);
             spawned.setPersistent(false);
+            hideVehicleHealth(spawned);
             keys.mark(spawned, PluginKeys.Role.SEAT);
         });
         return stand.isValid() ? stand : null;
+    }
+
+    /**
+     * The client draws a health bar for a living vehicle with at least 2 maximum health. With a maximum of 1 the
+     * heart count rounds down to zero and nothing is drawn.
+     */
+    private static void hideVehicleHealth(ArmorStand stand) {
+        AttributeInstance maxHealth = stand.getAttribute(Attribute.MAX_HEALTH);
+        if (maxHealth != null) {
+            maxHealth.setBaseValue(MIN_MAX_HEALTH);
+            stand.setHealth(MIN_MAX_HEALTH);
+        }
     }
 
     /**

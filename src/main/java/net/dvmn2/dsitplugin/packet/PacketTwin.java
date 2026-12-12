@@ -86,7 +86,6 @@ final class PacketTwin implements Twin {
     private static final double LAY_OFFSET_BLOCKS = 0.1125;
     private static final double BELLYFLOP_OFFSET_BLOCKS = -0.19;
     private static final double FLOOR_CORRECTION_BLOCKS = 3.0 / 512.0;
-    private static final double VEHICLE_ATTACHMENT_BLOCKS = 0.6;
     private static final float HEAD_LIMIT_DEGREES = 45.0f;
     private static final float SPIN_PITCH_DEGREES = -90.0f;
     private static final float STEPS_PER_TURN = 256.0f;
@@ -135,7 +134,9 @@ final class PacketTwin implements Twin {
         this.scale = CrawlGeometry.scaleOf(player);
         this.seatLocation = new Location(world, spec.x(), spec.baseY(), spec.z());
         this.twinY = twinHeight(spec.baseY());
-        this.vehicleY = twinY + VEHICLE_ATTACHMENT_BLOCKS * scale;
+        // A sleeping rider has no vehicle attachment offset (unlike a standing one, 0.6 x scale), so it hangs at the
+        // vehicle's position and the vehicle is placed exactly where the lying body must be.
+        this.vehicleY = twinY;
         this.bodyYaw = type == PoseType.SPIN ? 0.0f : Angles.yawOf(direction);
         this.vehicleYaw = vehicleYawOf(direction);
         double radius = world.getSimulationDistance() * CHUNK_BLOCKS;
