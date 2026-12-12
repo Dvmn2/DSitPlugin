@@ -3,6 +3,7 @@ package net.dvmn2.dsitplugin;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -275,12 +276,15 @@ public final class SitManager {
 
     /** Moves the seats of blocks pushed or pulled by a piston. */
     public void moveBlocks(List<Block> blocks, BlockFace direction) {
+        // Collect first: a chain of pushed blocks must not carry a seat further each time it lands on the next block.
+        Map<SitSeat, Block> targets = new LinkedHashMap<>();
         for (Block block : blocks) {
             Block target = block.getRelative(direction);
             for (SitSeat seat : getSeats(block)) {
-                relocate(seat, target);
+                targets.put(seat, target);
             }
         }
+        targets.forEach(this::relocate);
     }
 
     /** Moves a seat to another block of the same world. */
