@@ -74,6 +74,10 @@ final class PacketTwin implements Twin {
     // client disconnect with an "Invalid entity data item type" error. The twin always holds items in the right hand.
     private static final int META_SKIN_PARTS = 16;
 
+    // Armor stand metadata, used for the vehicle of LEGS_UP (a marker armor stand has no size).
+    private static final int META_ARMOR_STAND_FLAGS = 15;
+    private static final byte ARMOR_STAND_MARKER = 0x10;
+
     private static final byte FLAG_INVISIBLE = 0x20;
     private static final byte FLAG_GLOWING = 0x40;
     private static final byte HAND_STATE_SPIN_ATTACK = 0x04;
@@ -87,7 +91,9 @@ final class PacketTwin implements Twin {
     private static final float SPIN_PITCH_DEGREES = -90.0f;
     private static final float STEPS_PER_TURN = 256.0f;
     private static final float DEGREES_PER_TURN = 360.0f;
+    private static final long POSE_RESEND_FIRST_TICKS = 1L;
     private static final long RESEND_FIRST_TICKS = 2L;
+    private static final long POSE_RESEND_SECOND_TICKS = 3L;
     private static final long RESEND_SECOND_TICKS = 4L;
     private static final double CHUNK_BLOCKS = 16.0;
 
@@ -240,8 +246,11 @@ final class PacketTwin implements Twin {
         Packets.send(viewer, new WrapperPlayServerPlayerInfoUpdate(WrapperPlayServerPlayerInfoUpdate.Action.ADD_PLAYER,
                 List.of(info)));
         if (type == PoseType.LEGS_UP) {
-            Packets.send(viewer, spawnPacket(vehicleId, vehicleUuid, EntityTypes.MARKER, vehicleY, 0.0f, vehicleYaw,
-                    0.0f));
+            Packets.send(viewer, spawnPacket(vehicleId, vehicleUuid, EntityTypes.ARMOR_STAND, vehicleY, 0.0f,
+                    vehicleYaw, 0.0f));
+            Packets.send(viewer, new WrapperPlayServerEntityMetadata(vehicleId, List.of(
+                    new EntityData<>(META_FLAGS, EntityDataTypes.BYTE, FLAG_INVISIBLE),
+                    new EntityData<>(META_ARMOR_STAND_FLAGS, EntityDataTypes.BYTE, ARMOR_STAND_MARKER))));
         }
         Packets.send(viewer, spawnPacket(twinId, twinUuid, EntityTypes.PLAYER, twinY, initialPitch(), bodyYaw,
                 bodyYaw));
@@ -425,28 +434,42 @@ final class PacketTwin implements Twin {
         }
     }
 
-    /** A client places a sleeping entity wrongly right after spawn, so the position is sent again twice. */
+    /**
+     * A client places a sleeping entity at the bed position right after spawn, and resets the pose of an entity
+     * that starts riding. So the position is sent again twice, and for LEGS_UP the pose is sent again after the
+     * entity was put on its vehicle.
+     */
     private void resendPositions() {
         if (!isSleeping()) {
             return;
         }
         for (Map.Entry<UUID, Long> entry : shown.entrySet()) {
             long age = clock - entry.getValue();
-            if (age != RESEND_FIRST_TICKS && age != RESEND_SECOND_TICKS) {
-                continue;
-            }
             Player viewer = Bukkit.getPlayer(entry.getKey());
             if (viewer == null) {
                 continue;
             }
-            if (type == PoseType.LEGS_UP) {
-                Packets.send(viewer, new WrapperPlayServerEntityTeleport(vehicleId,
-                        new Vector3d(seatLocation.getX(), vehicleY, seatLocation.getZ()), vehicleYaw, 0.0f, false));
-            } else {
+            if (type == PoseType.LEGS_UP && (age == POSE_RESEND_FIRST_TICKS || age == POSE_RESEND_SECOND_TICKS)) {
+                Packets.send(viewer, new WrapperPlayServerEntityMetadata(twinId, poseMetadata()));
+            }
+            if (age == RESEND_FIRST_TICKS || age == RESEND_SECOND_TICKS) {
+                if (type == PoseType.LEGS_UP) {
+                    Packets.send(viewer, new WrapperPlayServerEntityTeleport(vehicleId,
+                            new Vector3d(seatLocation.getX(), vehicleY, seatLocation.getZ()), vehicleYaw, 0.0f,
+                            false));
+                }
                 Packets.send(viewer, new WrapperPlayServerEntityTeleport(twinId,
                         new Vector3d(seatLocation.getX(), twinY, seatLocation.getZ()), bodyYaw,
                         player.getLocation().getPitch(), false));
             }
         }
+    }
+
+    private List<EntityData<?>> poseMetadata() {
+        List<EntityData<?>> data = new ArrayList<>();
+        data.add(new EntityData<>(META_POSE, EntityDataTypes.ENTITY_POSE, poseOf(type)));
+        data.add(new EntityData<>(META_SLEEPING_POSITION, EntityDataTypes.OPTIONAL_BLOCK_POSITION,
+                Optional.of(new Vector3i(bedLocation.getBlockX(), bedLocation.getBlockY(), bedLocation.getBlockZ()))));
+        return data;
     }
 }
