@@ -11,8 +11,11 @@ import net.dvmn2.dsitplugin.command.DSitCommand;
 import net.dvmn2.dsitplugin.listener.BlockChangeListener;
 import net.dvmn2.dsitplugin.listener.CrawlListener;
 import net.dvmn2.dsitplugin.listener.PlayerSitListener;
+import net.dvmn2.dsitplugin.listener.PoseListener;
 import net.dvmn2.dsitplugin.listener.SessionListener;
 import net.dvmn2.dsitplugin.listener.SitListener;
+import net.dvmn2.dsitplugin.packet.PacketTwinFactory;
+import net.dvmn2.dsitplugin.packet.ShulkerCeiling;
 import net.dvmn2.dsitplugin.storage.ToggleStore;
 import org.bukkit.plugin.ServicePriority;
 import org.bukkit.plugin.java.JavaPlugin;
@@ -22,12 +25,14 @@ import org.jetbrains.annotations.Nullable;
 public final class DSitPlugin extends JavaPlugin {
 
     private static final String PLACEHOLDER_API = "PlaceholderAPI";
+    private static final String PACKET_EVENTS = "packetevents";
 
     private volatile DSitSettings settings;
     private ToggleStore toggles;
     private SitManager sit;
     private PlayerSitManager playerSit;
     private CrawlManager crawl;
+    private PoseEffects poseEffects;
     private @Nullable Runnable placeholderCleanup;
 
     @Override
@@ -41,8 +46,15 @@ public final class DSitPlugin extends JavaPlugin {
         toggles = new ToggleStore(this, this::settings);
         SitRules rules = new SitRules(this::settings, worldRules);
         SeatFactory factory = new SeatFactory(keys);
-        crawl = new CrawlManager(this, this::settings, toggles, worldRules);
-        sit = new SitManager(this, this::settings, keys, factory, guard, toggles, rules,
+        boolean packetEvents = getServer().getPluginManager().isPluginEnabled(PACKET_EVENTS);
+        if (!packetEvents) {
+            getLogger().warning("PacketEvents is not installed: poses are unavailable and crawling uses barrier blocks");
+        }
+        TwinFactory twins = packetEvents ? PacketTwinFactory.of(this) : null;
+        CeilingRenderer ceiling = packetEvents ? ShulkerCeiling.create() : new BarrierCeiling();
+        poseEffects = new PoseEffects(this, this::settings, twins);
+        crawl = new CrawlManager(this, this::settings, toggles, worldRules, ceiling);
+        sit = new SitManager(this, this::settings, keys, factory, guard, toggles, rules, poseEffects,
                 player -> crawl.isCrawling(player));
         playerSit = new PlayerSitManager(this, this::settings, keys, factory, guard, sit);
 
@@ -51,6 +63,7 @@ public final class DSitPlugin extends JavaPlugin {
         pluginManager.registerEvents(new PlayerSitListener(this::settings, toggles, worldRules, playerSit, crawl),
                 this);
         pluginManager.registerEvents(new CrawlListener(this::settings, crawl), this);
+        pluginManager.registerEvents(new PoseListener(this::settings, sit), this);
         pluginManager.registerEvents(new BlockChangeListener(sit), this);
         pluginManager.registerEvents(new SessionListener(this::settings, keys, guard, sit, playerSit, crawl), this);
 
@@ -58,11 +71,15 @@ public final class DSitPlugin extends JavaPlugin {
         getLifecycleManager().registerEventHandler(LifecycleEvents.COMMANDS, event -> {
             Commands registrar = event.registrar();
             registrar.register(command.createSit(), "Sit down or get up", List.of("sit"));
+            registrar.register(command.createLay(), "Lie down", List.of("lay", "layback"));
+            registrar.register(command.createLegsUp(), "Lie down with the legs up", List.of("legsup"));
+            registrar.register(command.createBellyflop(), "Lie face down", List.of("bellyflop"));
+            registrar.register(command.createSpin(), "Spin", List.of("spin"));
             registrar.register(command.createCrawl(), "Start or stop crawling", List.of("crawl"));
         });
 
         getServer().getServicesManager().register(DSitApi.class,
-                new DSitApiImpl(sit, playerSit, crawl, toggles), this, ServicePriority.Normal);
+                new DSitApiImpl(sit, playerSit, crawl, toggles, poseEffects), this, ServicePriority.Normal);
 
         toggles.start();
         sit.start();
@@ -107,6 +124,11 @@ public final class DSitPlugin extends JavaPlugin {
         refreshPlaceholders();
         getServer().getPluginManager().callEvent(new DSitLoadedEvent());
         return true;
+    }
+
+    /** Returns true if poses can be shown, that is, PacketEvents is installed. */
+    public boolean arePosesAvailable() {
+        return poseEffects != null && poseEffects.isAvailable();
     }
 
     /** Returns the current configuration snapshot. */

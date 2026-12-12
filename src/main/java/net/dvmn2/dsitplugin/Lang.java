@@ -28,6 +28,7 @@ public final class Lang {
         ERROR_COMMAND_BLOCKED,
         ERROR_FEATURE_DISABLED,
         ERROR_NO_TARGETS,
+        ERROR_POSES_UNAVAILABLE,
         HINT_GET_UP,
         TOGGLE_SIT_ON,
         TOGGLE_SIT_OFF,
@@ -59,6 +60,8 @@ public final class Lang {
         put(Key.ERROR_FEATURE_DISABLED, "<red>Эта функция отключена на сервере.",
                 "<red>This feature is disabled on the server.");
         put(Key.ERROR_NO_TARGETS, "<red>Игроки не найдены.", "<red>No players found.");
+        put(Key.ERROR_POSES_UNAVAILABLE, "<red>Позы недоступны: на сервере не установлен PacketEvents.",
+                "<red>Poses are unavailable: PacketEvents is not installed.");
         put(Key.HINT_GET_UP, "<green>Нажмите <gold><key:key.sneak></gold>, чтобы встать.",
                 "<green>Press <gold><key:key.sneak></gold> to get up.");
         put(Key.TOGGLE_SIT_ON, "<green>Посадка на блоки включена.", "<green>Sitting on blocks is on.");

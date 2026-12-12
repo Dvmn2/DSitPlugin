@@ -74,6 +74,20 @@ settings:
     double-sneak-window-ms: 400
     default-enabled: true
 
+  pose:
+    # Allow clicking, hitting and shooting while in a pose.
+    allow-interaction: false
+    # Reset the "time since last rest" statistic when lying down (delays phantoms).
+    reset-rest: true
+    # Play snoring sounds while lying.
+    snoring-sounds: false
+    # Snore only at night.
+    snoring-night-only: true
+    # Players lying down do not prevent the night from being skipped.
+    skip-night: true
+    # Give nausea after the spin pose ends.
+    spin-nausea: false
+
   # Worlds (by name) where the plugin is disabled.
   world-blacklist: []
   # If not empty, the plugin works only in these worlds.

@@ -10,6 +10,7 @@ import net.dvmn2.dsitplugin.WorldRules;
 import net.dvmn2.dsitplugin.api.PlayerSitResult;
 import net.dvmn2.dsitplugin.api.StopReason;
 import net.dvmn2.dsitplugin.api.ToggleType;
+import net.dvmn2.dsitplugin.api.event.PoseEvent;
 import net.dvmn2.dsitplugin.api.event.SitEvent;
 import net.dvmn2.dsitplugin.storage.ToggleStore;
 import org.bukkit.Bukkit;
@@ -74,6 +75,14 @@ public final class PlayerSitListener implements Listener {
     @EventHandler(priority = EventPriority.LOWEST)
     public void onSit(SitEvent event) {
         // Sitting on a block while riding a player leaves the stack.
+        if (event.getSeat().getEntity() instanceof Player player) {
+            playerSit.getOff(player, StopReason.SWITCH);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.LOWEST)
+    public void onPose(PoseEvent event) {
+        // Lying down while riding a player leaves the stack.
         if (event.getSeat().getEntity() instanceof Player player) {
             playerSit.getOff(player, StopReason.SWITCH);
         }

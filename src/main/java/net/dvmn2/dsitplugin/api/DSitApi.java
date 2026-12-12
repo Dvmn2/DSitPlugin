@@ -20,7 +20,7 @@ public interface DSitApi {
 
     // ---------- Sit ----------
 
-    /** Returns true if the entity sits on a block. */
+    /** Returns true if the entity sits on a block (not in a pose). */
     boolean isSitting(LivingEntity entity);
 
     /** Returns the seat of the entity, or null if it does not sit on a block. */
@@ -50,6 +50,25 @@ public interface DSitApi {
      * @return false only if a listener cancelled the stop
      */
     boolean stopSit(LivingEntity entity, boolean teleport);
+
+    // ---------- Poses ----------
+
+    /** Returns true if the player is in a pose. */
+    boolean isPosing(Player player);
+
+    /** Returns the pose of the player, or null. */
+    @Nullable PoseType getPoseType(Player player);
+
+    /**
+     * Puts a player into a pose on a block. Poses are seats, so {@link #getSeat}, {@link #moveSeat} and
+     * {@link #stopSit} work on them too.
+     *
+     * @return SUCCESS, CANCELLED or FAILED (including: PacketEvents is not installed)
+     */
+    SitResult pose(Player player, Block block, PoseType type, SeatOptions options);
+
+    /** Returns true if poses can be shown, that is, PacketEvents is installed. */
+    boolean arePosesAvailable();
 
     // ---------- PlayerSit ----------
 

@@ -1,0 +1,461 @@
+package net.dvmn2.dsitplugin.packet;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.function.Supplier;
+
+import com.destroystokyo.paper.ClientOption;
+import com.destroystokyo.paper.profile.ProfileProperty;
+import com.github.retrooper.packetevents.protocol.attribute.Attributes;
+import com.github.retrooper.packetevents.protocol.entity.data.EntityData;
+import com.github.retrooper.packetevents.protocol.entity.data.EntityDataTypes;
+import com.github.retrooper.packetevents.protocol.entity.pose.EntityPose;
+import com.github.retrooper.packetevents.protocol.entity.type.EntityType;
+import com.github.retrooper.packetevents.protocol.entity.type.EntityTypes;
+import com.github.retrooper.packetevents.protocol.player.Equipment;
+import com.github.retrooper.packetevents.protocol.player.EquipmentSlot;
+import com.github.retrooper.packetevents.protocol.player.GameMode;
+import com.github.retrooper.packetevents.protocol.player.TextureProperty;
+import com.github.retrooper.packetevents.protocol.player.UserProfile;
+import com.github.retrooper.packetevents.util.Vector3d;
+import com.github.retrooper.packetevents.util.Vector3i;
+import com.github.retrooper.packetevents.wrapper.PacketWrapper;
+import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerDestroyEntities;
+import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerEntityAnimation;
+import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerEntityEquipment;
+import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerEntityHeadLook;
+import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerEntityMetadata;
+import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerEntityRotation;
+import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerEntityStatus;
+import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerEntityTeleport;
+import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerPlayerInfoRemove;
+import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerPlayerInfoUpdate;
+import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerSetPassengers;
+import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerSpawnEntity;
+import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerUpdateAttributes;
+import io.github.retrooper.packetevents.util.SpigotConversionUtil;
+import io.github.retrooper.packetevents.util.SpigotReflectionUtil;
+import net.dvmn2.dsitplugin.Twin;
+import net.dvmn2.dsitplugin.api.PoseType;
+import net.dvmn2.dsitplugin.model.TwinSpec;
+import net.dvmn2.dsitplugin.util.Angles;
+import net.dvmn2.dsitplugin.util.CrawlGeometry;
+import org.bukkit.Bukkit;
+import org.bukkit.Location;
+import org.bukkit.Material;
+import org.bukkit.World;
+import org.bukkit.block.BlockFace;
+import org.bukkit.block.data.type.Bed;
+import org.bukkit.entity.Player;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.MainHand;
+import org.bukkit.inventory.PlayerInventory;
+import org.bukkit.plugin.Plugin;
+import org.bukkit.potion.PotionEffectType;
+import org.jetbrains.annotations.Nullable;
+
+/**
+ * The copy of a posing player that exists only in packets. The real player stays on the server in a seat, is
+ * hidden from the viewers and replaced by this twin in the pose. This class is only loaded when PacketEvents is
+ * present. Main thread only.
+ */
+final class PacketTwin implements Twin {
+
+    // Entity metadata indices of Minecraft 1.21.11. Keep them in one place: they shift between versions.
+    private static final int META_FLAGS = 0;
+    private static final int META_POSE = 6;
+    private static final int META_HAND_STATES = 8;
+    private static final int META_SLEEPING_POSITION = 14;
+    private static final int META_MAIN_HAND = 15;
+    private static final int META_SKIN_PARTS = 16;
+
+    private static final byte FLAG_INVISIBLE = 0x20;
+    private static final byte FLAG_GLOWING = 0x40;
+    private static final byte HAND_STATE_SPIN_ATTACK = 0x04;
+    private static final int DAMAGE_STATUS = 2;
+
+    private static final double LAY_OFFSET_BLOCKS = 0.1125;
+    private static final double BELLYFLOP_OFFSET_BLOCKS = -0.19;
+    private static final double FLOOR_CORRECTION_BLOCKS = 3.0 / 512.0;
+    private static final double VEHICLE_ATTACHMENT_BLOCKS = 0.6;
+    private static final float HEAD_LIMIT_DEGREES = 45.0f;
+    private static final float SPIN_PITCH_DEGREES = -90.0f;
+    private static final float STEPS_PER_TURN = 256.0f;
+    private static final float DEGREES_PER_TURN = 360.0f;
+    private static final long RESEND_FIRST_TICKS = 2L;
+    private static final long RESEND_SECOND_TICKS = 4L;
+    private static final double CHUNK_BLOCKS = 16.0;
+
+    private final Plugin plugin;
+    private final Player player;
+    private final PoseType type;
+    private final World world;
+    private final Location seatLocation;
+    private final BlockFace direction;
+    private final boolean glowing;
+    private final double scale;
+    private final double twinY;
+    private final double vehicleY;
+    private final float bodyYaw;
+    private final float vehicleYaw;
+    private final double radiusSquared;
+    private final int twinId = SpigotReflectionUtil.generateEntityId();
+    private final UUID twinUuid = UUID.randomUUID();
+    private final int vehicleId = SpigotReflectionUtil.generateEntityId();
+    private final UUID vehicleUuid = UUID.randomUUID();
+    private final Location bedLocation;
+    private final Bed bedData;
+    private final Map<UUID, Long> shown = new HashMap<>();
+    private final ItemStack[] lastEquipment = new ItemStack[6];
+    private long clock;
+    private int lastHeadStep = Integer.MIN_VALUE;
+    private int lastPitchStep = Integer.MIN_VALUE;
+    private int lastSkinParts = -1;
+    private int lastMainHand = -1;
+    private boolean lastInvisible;
+    private boolean destroyed;
+
+    PacketTwin(Plugin plugin, TwinSpec spec) {
+        this.plugin = plugin;
+        this.player = spec.player();
+        this.type = spec.type();
+        this.world = spec.world();
+        this.direction = spec.direction();
+        this.glowing = spec.glowing();
+        this.scale = CrawlGeometry.scaleOf(player);
+        this.seatLocation = new Location(world, spec.x(), spec.baseY(), spec.z());
+        this.twinY = twinHeight(spec.baseY());
+        this.vehicleY = twinY + VEHICLE_ATTACHMENT_BLOCKS * scale;
+        this.bodyYaw = type == PoseType.SPIN ? 0.0f : Angles.yawOf(direction);
+        this.vehicleYaw = vehicleYawOf(direction);
+        double radius = world.getSimulationDistance() * CHUNK_BLOCKS;
+        this.radiusSquared = radius * radius;
+        this.bedLocation = new Location(world, Math.floor(spec.x()), world.getMinHeight(), Math.floor(spec.z()));
+        this.bedData = (Bed) Material.WHITE_BED.createBlockData();
+        bedData.setPart(Bed.Part.HEAD);
+        bedData.setFacing(direction.getOppositeFace());
+        this.lastInvisible = player.hasPotionEffect(PotionEffectType.INVISIBILITY);
+        syncViewers();
+    }
+
+    @Override
+    public void tick(long tick) {
+        if (destroyed) {
+            return;
+        }
+        clock++;
+        syncViewers();
+        updateRotation();
+        updateAppearance();
+        resendPositions();
+    }
+
+    @Override
+    public void showDamage() {
+        broadcast(() -> new WrapperPlayServerEntityStatus(twinId, DAMAGE_STATUS));
+    }
+
+    @Override
+    public void showSwing(boolean mainHand) {
+        WrapperPlayServerEntityAnimation.EntityAnimationType animation = mainHand
+                ? WrapperPlayServerEntityAnimation.EntityAnimationType.SWING_MAIN_ARM
+                : WrapperPlayServerEntityAnimation.EntityAnimationType.SWING_OFF_HAND;
+        broadcast(() -> new WrapperPlayServerEntityAnimation(twinId, animation));
+    }
+
+    @Override
+    public void destroy() {
+        destroyed = true;
+        for (UUID id : new ArrayList<>(shown.keySet())) {
+            Player viewer = Bukkit.getPlayer(id);
+            if (viewer != null) {
+                hide(viewer);
+            }
+        }
+        shown.clear();
+    }
+
+    private double twinHeight(double base) {
+        return switch (type) {
+            case LAY, LEGS_UP -> base + (LAY_OFFSET_BLOCKS + FLOOR_CORRECTION_BLOCKS) * scale;
+            case BELLYFLOP -> base + (BELLYFLOP_OFFSET_BLOCKS + FLOOR_CORRECTION_BLOCKS) * scale;
+            case SPIN -> base;
+        };
+    }
+
+    private static float vehicleYawOf(BlockFace face) {
+        return switch (face) {
+            case WEST -> 180.0f;
+            case EAST -> 0.0f;
+            case NORTH -> 90.0f;
+            default -> 270.0f;
+        };
+    }
+
+    private boolean isSleeping() {
+        return type == PoseType.LAY || type == PoseType.LEGS_UP;
+    }
+
+    // ---------- viewers ----------
+
+    private void syncViewers() {
+        for (Player candidate : world.getPlayers()) {
+            if (!shown.containsKey(candidate.getUniqueId()) && isEligible(candidate)) {
+                show(candidate);
+            }
+        }
+        for (UUID id : new ArrayList<>(shown.keySet())) {
+            Player viewer = Bukkit.getPlayer(id);
+            if (viewer == null) {
+                shown.remove(id);
+            } else if (!isStillInRange(viewer)) {
+                hide(viewer);
+            }
+        }
+    }
+
+    private boolean isEligible(Player candidate) {
+        return candidate.equals(player) || (candidate.canSee(player) && isInRange(candidate));
+    }
+
+    private boolean isStillInRange(Player viewer) {
+        return viewer.equals(player) || isInRange(viewer);
+    }
+
+    private boolean isInRange(Player viewer) {
+        return viewer.getWorld().equals(world) && viewer.getLocation().distanceSquared(seatLocation) <= radiusSquared;
+    }
+
+    private void show(Player viewer) {
+        if (isSleeping()) {
+            viewer.sendBlockChange(bedLocation, bedData);
+        }
+        UserProfile profile = new UserProfile(twinUuid, player.getName(), textures());
+        WrapperPlayServerPlayerInfoUpdate.PlayerInfo info = new WrapperPlayServerPlayerInfoUpdate.PlayerInfo(
+                profile, false, 0, GameMode.SURVIVAL, null, null);
+        Packets.send(viewer, new WrapperPlayServerPlayerInfoUpdate(WrapperPlayServerPlayerInfoUpdate.Action.ADD_PLAYER,
+                List.of(info)));
+        if (type == PoseType.LEGS_UP) {
+            Packets.send(viewer, spawnPacket(vehicleId, vehicleUuid, EntityTypes.MARKER, vehicleY, 0.0f, vehicleYaw,
+                    0.0f));
+        }
+        Packets.send(viewer, spawnPacket(twinId, twinUuid, EntityTypes.PLAYER, twinY, initialPitch(), bodyYaw,
+                bodyYaw));
+        Packets.send(viewer, new WrapperPlayServerEntityMetadata(twinId, initialMetadata()));
+        Packets.send(viewer, new WrapperPlayServerUpdateAttributes(twinId, List.of(
+                new WrapperPlayServerUpdateAttributes.Property(Attributes.SCALE, scale, new ArrayList<>()))));
+        Packets.send(viewer, new WrapperPlayServerEntityEquipment(twinId, equipment()));
+        if (type == PoseType.LEGS_UP) {
+            Packets.send(viewer, new WrapperPlayServerSetPassengers(vehicleId, new int[] {twinId}));
+        }
+        if (!viewer.equals(player)) {
+            viewer.hideEntity(plugin, player);
+        }
+        shown.put(viewer.getUniqueId(), clock);
+    }
+
+    private void hide(Player viewer) {
+        shown.remove(viewer.getUniqueId());
+        Packets.send(viewer, new WrapperPlayServerPlayerInfoRemove(twinUuid));
+        if (type == PoseType.LEGS_UP) {
+            Packets.send(viewer, new WrapperPlayServerDestroyEntities(twinId, vehicleId));
+        } else {
+            Packets.send(viewer, new WrapperPlayServerDestroyEntities(twinId));
+        }
+        if (isSleeping() && viewer.getWorld().equals(world)) {
+            viewer.sendBlockChange(bedLocation, bedLocation.getBlock().getBlockData());
+        }
+        if (!viewer.equals(player)) {
+            viewer.showEntity(plugin, player);
+        }
+    }
+
+    private void broadcast(Supplier<PacketWrapper<?>> packet) {
+        for (UUID id : shown.keySet()) {
+            Player viewer = Bukkit.getPlayer(id);
+            if (viewer != null) {
+                Packets.send(viewer, packet.get());
+            }
+        }
+    }
+
+    // ---------- packets ----------
+
+    private WrapperPlayServerSpawnEntity spawnPacket(int id, UUID uuid, EntityType entityType,
+                                                     double y, float pitch, float yaw, float headYaw) {
+        return new WrapperPlayServerSpawnEntity(id, Optional.of(uuid), entityType,
+                new Vector3d(seatLocation.getX(), y, seatLocation.getZ()), pitch, yaw, headYaw, 0,
+                Optional.of(new Vector3d(0.0, 0.0, 0.0)));
+    }
+
+    private List<TextureProperty> textures() {
+        List<TextureProperty> textures = new ArrayList<>();
+        for (ProfileProperty property : player.getPlayerProfile().getProperties()) {
+            textures.add(new TextureProperty(property.getName(), property.getValue(), property.getSignature()));
+        }
+        return textures;
+    }
+
+    private List<EntityData<?>> initialMetadata() {
+        List<EntityData<?>> data = new ArrayList<>();
+        data.add(new EntityData<>(META_FLAGS, EntityDataTypes.BYTE, flags()));
+        data.add(new EntityData<>(META_POSE, EntityDataTypes.ENTITY_POSE, poseOf(type)));
+        if (isSleeping()) {
+            data.add(new EntityData<>(META_SLEEPING_POSITION, EntityDataTypes.OPTIONAL_BLOCK_POSITION,
+                    Optional.of(new Vector3i(bedLocation.getBlockX(), bedLocation.getBlockY(),
+                            bedLocation.getBlockZ()))));
+        }
+        if (type == PoseType.SPIN) {
+            data.add(new EntityData<>(META_HAND_STATES, EntityDataTypes.BYTE, HAND_STATE_SPIN_ATTACK));
+        }
+        data.add(new EntityData<>(META_SKIN_PARTS, EntityDataTypes.BYTE, (byte) skinParts()));
+        data.add(new EntityData<>(META_MAIN_HAND, EntityDataTypes.BYTE, mainHand()));
+        return data;
+    }
+
+    private static EntityPose poseOf(PoseType type) {
+        return switch (type) {
+            case LAY, LEGS_UP -> EntityPose.SLEEPING;
+            case BELLYFLOP -> EntityPose.SWIMMING;
+            case SPIN -> EntityPose.SPIN_ATTACK;
+        };
+    }
+
+    private byte flags() {
+        byte flags = 0;
+        if (player.hasPotionEffect(PotionEffectType.INVISIBILITY)) {
+            flags |= FLAG_INVISIBLE;
+        }
+        if (glowing) {
+            flags |= FLAG_GLOWING;
+        }
+        return flags;
+    }
+
+    private int skinParts() {
+        return player.getClientOption(ClientOption.SKIN_PARTS).getRaw();
+    }
+
+    private byte mainHand() {
+        return (byte) (player.getMainHand() == MainHand.LEFT ? 0 : 1);
+    }
+
+    private float initialPitch() {
+        return switch (type) {
+            case SPIN -> SPIN_PITCH_DEGREES;
+            case BELLYFLOP -> 0.0f;
+            default -> player.getLocation().getPitch();
+        };
+    }
+
+    private List<Equipment> equipment() {
+        PlayerInventory inventory = player.getInventory();
+        ItemStack[] items = currentItems(inventory);
+        List<Equipment> list = new ArrayList<>();
+        EquipmentSlot[] slots = {EquipmentSlot.MAIN_HAND, EquipmentSlot.OFF_HAND, EquipmentSlot.HELMET,
+                EquipmentSlot.CHEST_PLATE, EquipmentSlot.LEGGINGS, EquipmentSlot.BOOTS};
+        for (int i = 0; i < slots.length; i++) {
+            list.add(new Equipment(slots[i], convert(items[i])));
+        }
+        return list;
+    }
+
+    private static ItemStack[] currentItems(PlayerInventory inventory) {
+        return new ItemStack[] {inventory.getItemInMainHand(), inventory.getItemInOffHand(), inventory.getHelmet(),
+                inventory.getChestplate(), inventory.getLeggings(), inventory.getBoots()};
+    }
+
+    private static com.github.retrooper.packetevents.protocol.item.ItemStack convert(@Nullable ItemStack item) {
+        if (item == null || item.getType().isAir()) {
+            return com.github.retrooper.packetevents.protocol.item.ItemStack.EMPTY;
+        }
+        return SpigotConversionUtil.fromBukkitItemStack(item);
+    }
+
+    // ---------- per-tick updates ----------
+
+    private void updateRotation() {
+        if (type == PoseType.SPIN) {
+            return;
+        }
+        Location look = player.getLocation();
+        float head;
+        float pitch;
+        float bodyForPacket;
+        if (type == PoseType.BELLYFLOP) {
+            head = look.getYaw();
+            pitch = 0.0f;
+            bodyForPacket = look.getYaw();
+        } else {
+            float relative = Angles.wrapDegrees(look.getYaw() - bodyYaw);
+            head = bodyYaw + Math.max(-HEAD_LIMIT_DEGREES, Math.min(HEAD_LIMIT_DEGREES, relative));
+            pitch = look.getPitch();
+            bodyForPacket = bodyYaw;
+        }
+        int headStep = Math.round(head * STEPS_PER_TURN / DEGREES_PER_TURN);
+        int pitchStep = Math.round(pitch * STEPS_PER_TURN / DEGREES_PER_TURN);
+        if (headStep == lastHeadStep && pitchStep == lastPitchStep) {
+            return;
+        }
+        lastHeadStep = headStep;
+        lastPitchStep = pitchStep;
+        broadcast(() -> new WrapperPlayServerEntityRotation(twinId, bodyForPacket, pitch, true));
+        broadcast(() -> new WrapperPlayServerEntityHeadLook(twinId, head));
+    }
+
+    private void updateAppearance() {
+        ItemStack[] items = currentItems(player.getInventory());
+        boolean equipmentChanged = false;
+        for (int i = 0; i < items.length; i++) {
+            if (!Objects.equals(items[i], lastEquipment[i])) {
+                equipmentChanged = true;
+                lastEquipment[i] = items[i] == null ? null : items[i].clone();
+            }
+        }
+        if (equipmentChanged) {
+            broadcast(() -> new WrapperPlayServerEntityEquipment(twinId, equipment()));
+        }
+        int skin = skinParts();
+        int hand = mainHand();
+        boolean invisible = player.hasPotionEffect(PotionEffectType.INVISIBILITY);
+        if (skin != lastSkinParts || hand != lastMainHand || invisible != lastInvisible) {
+            lastSkinParts = skin;
+            lastMainHand = hand;
+            lastInvisible = invisible;
+            broadcast(() -> new WrapperPlayServerEntityMetadata(twinId, List.of(
+                    new EntityData<>(META_FLAGS, EntityDataTypes.BYTE, flags()),
+                    new EntityData<>(META_SKIN_PARTS, EntityDataTypes.BYTE, (byte) skin),
+                    new EntityData<>(META_MAIN_HAND, EntityDataTypes.BYTE, mainHand()))));
+        }
+    }
+
+    /** A client places a sleeping entity wrongly right after spawn, so the position is sent again twice. */
+    private void resendPositions() {
+        if (!isSleeping()) {
+            return;
+        }
+        for (Map.Entry<UUID, Long> entry : shown.entrySet()) {
+            long age = clock - entry.getValue();
+            if (age != RESEND_FIRST_TICKS && age != RESEND_SECOND_TICKS) {
+                continue;
+            }
+            Player viewer = Bukkit.getPlayer(entry.getKey());
+            if (viewer == null) {
+                continue;
+            }
+            if (type == PoseType.LEGS_UP) {
+                Packets.send(viewer, new WrapperPlayServerEntityTeleport(vehicleId,
+                        new Vector3d(seatLocation.getX(), vehicleY, seatLocation.getZ()), vehicleYaw, 0.0f, false));
+            } else {
+                Packets.send(viewer, new WrapperPlayServerEntityTeleport(twinId,
+                        new Vector3d(seatLocation.getX(), twinY, seatLocation.getZ()), bodyYaw,
+                        player.getLocation().getPitch(), false));
+            }
+        }
+    }
+}

@@ -1,6 +1,7 @@
 package net.dvmn2.dsitplugin;
 
 import java.util.Locale;
+import java.util.UUID;
 
 import me.clip.placeholderapi.expansion.PlaceholderExpansion;
 import net.dvmn2.dsitplugin.api.ToggleType;
@@ -10,7 +11,7 @@ import org.bukkit.plugin.Plugin;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * PlaceholderAPI expansion {@code dsit}: sitting, crawling, toggle, playertoggle, crawltoggle.
+ * PlaceholderAPI expansion {@code dsit}: sitting, posing, pose, crawling, toggle, playertoggle, crawltoggle.
  * This class is only loaded when PlaceholderAPI is present.
  */
 final class DSitPlaceholderExpansion extends PlaceholderExpansion {
@@ -58,6 +59,11 @@ final class DSitPlaceholderExpansion extends PlaceholderExpansion {
         return true;
     }
 
+    private String poseName(UUID id) {
+        var seat = sit.getSeat(id);
+        return seat == null || seat.getPoseType() == null ? "none" : seat.getPoseType().name().toLowerCase(Locale.ROOT);
+    }
+
     @Override
     public @Nullable String onRequest(OfflinePlayer player, String params) {
         if (player == null) {
@@ -66,6 +72,8 @@ final class DSitPlaceholderExpansion extends PlaceholderExpansion {
         var id = player.getUniqueId();
         return switch (params.toLowerCase(Locale.ROOT)) {
             case "sitting" -> Boolean.toString(sit.isSitting(id));
+            case "posing" -> Boolean.toString(sit.isPosing(id));
+            case "pose" -> poseName(id);
             case "crawling" -> Boolean.toString(crawl.isCrawling(id));
             case "toggle" -> Boolean.toString(toggles.get(ToggleType.SIT, id));
             case "playertoggle" -> Boolean.toString(toggles.get(ToggleType.PLAYER_SIT, id));

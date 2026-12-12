@@ -7,6 +7,7 @@ import net.dvmn2.dsitplugin.api.CrawlMethod;
 import net.dvmn2.dsitplugin.api.CrawlResult;
 import net.dvmn2.dsitplugin.api.DSitApi;
 import net.dvmn2.dsitplugin.api.PlayerSitResult;
+import net.dvmn2.dsitplugin.api.PoseType;
 import net.dvmn2.dsitplugin.api.Seat;
 import net.dvmn2.dsitplugin.api.SeatOptions;
 import net.dvmn2.dsitplugin.api.SitResult;
@@ -26,12 +27,15 @@ final class DSitApiImpl implements DSitApi {
     private final PlayerSitManager playerSit;
     private final CrawlManager crawl;
     private final ToggleStore toggles;
+    private final PoseEffects poseEffects;
 
-    DSitApiImpl(SitManager sit, PlayerSitManager playerSit, CrawlManager crawl, ToggleStore toggles) {
+    DSitApiImpl(SitManager sit, PlayerSitManager playerSit, CrawlManager crawl, ToggleStore toggles,
+                PoseEffects poseEffects) {
         this.sit = sit;
         this.playerSit = playerSit;
         this.crawl = crawl;
         this.toggles = toggles;
+        this.poseEffects = poseEffects;
     }
 
     @Override
@@ -63,6 +67,27 @@ final class DSitApiImpl implements DSitApi {
     @Override
     public boolean stopSit(LivingEntity entity, boolean teleport) {
         return sit.stopFor(entity, StopReason.PLUGIN, teleport);
+    }
+
+    @Override
+    public boolean isPosing(Player player) {
+        return sit.isPosing(player.getUniqueId());
+    }
+
+    @Override
+    public @Nullable PoseType getPoseType(Player player) {
+        SitSeat seat = sit.getSeat(player);
+        return seat == null ? null : seat.getPoseType();
+    }
+
+    @Override
+    public SitResult pose(Player player, Block block, PoseType type, SeatOptions options) {
+        return sit.sit(player, block, options, SitManager.SitContext.ofPose(type));
+    }
+
+    @Override
+    public boolean arePosesAvailable() {
+        return poseEffects.isAvailable();
     }
 
     @Override

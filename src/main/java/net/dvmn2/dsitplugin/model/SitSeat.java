@@ -1,11 +1,13 @@
 package net.dvmn2.dsitplugin.model;
 
+import net.dvmn2.dsitplugin.api.PoseType;
 import net.dvmn2.dsitplugin.api.Seat;
 import org.bukkit.Location;
 import org.bukkit.block.Block;
 import org.bukkit.block.data.BlockData;
 import org.bukkit.entity.ArmorStand;
 import org.bukkit.entity.LivingEntity;
+import org.jetbrains.annotations.Nullable;
 
 /** A seat on a block: the sitting entity, the invisible seat entity and the geometry. Main thread only. */
 public final class SitSeat implements Seat {
@@ -15,15 +17,18 @@ public final class SitSeat implements Seat {
     private final Location returnLocation;
     private final long createdMillis;
     private final boolean rotating;
+    private final @Nullable PoseType poseType;
     private Block block;
     private BlockKey key;
     private BlockData snapshot;
     private Location seatLocation;
     private Location standLocation;
     private long graceUntilTick;
+    private @Nullable PoseState poseState;
 
     public SitSeat(LivingEntity entity, ArmorStand seatEntity, Block block, Location seatLocation,
-                   Location standLocation, Location returnLocation, boolean rotating, long createdMillis) {
+                   Location standLocation, Location returnLocation, boolean rotating, long createdMillis,
+                   @Nullable PoseType poseType) {
         this.entity = entity;
         this.seatEntity = seatEntity;
         this.block = block;
@@ -34,6 +39,7 @@ public final class SitSeat implements Seat {
         this.returnLocation = returnLocation;
         this.rotating = rotating;
         this.createdMillis = createdMillis;
+        this.poseType = poseType;
     }
 
     @Override
@@ -59,6 +65,25 @@ public final class SitSeat implements Seat {
     @Override
     public long getCreatedMillis() {
         return createdMillis;
+    }
+
+    @Override
+    public @Nullable PoseType getPoseType() {
+        return poseType;
+    }
+
+    /** Returns true if the entity is in a pose rather than sitting. */
+    public boolean isPose() {
+        return poseType != null;
+    }
+
+    /** Returns the runtime state of the pose, or null for a normal seat. */
+    public @Nullable PoseState poseState() {
+        return poseState;
+    }
+
+    public void setPoseState(@Nullable PoseState poseState) {
+        this.poseState = poseState;
     }
 
     public ArmorStand seatEntity() {

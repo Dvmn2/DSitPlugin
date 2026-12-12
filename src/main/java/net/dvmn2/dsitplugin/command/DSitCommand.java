@@ -20,6 +20,7 @@ import net.dvmn2.dsitplugin.Lang;
 import net.dvmn2.dsitplugin.Permissions;
 import net.dvmn2.dsitplugin.SitManager;
 import net.dvmn2.dsitplugin.api.CrawlResult;
+import net.dvmn2.dsitplugin.api.PoseType;
 import net.dvmn2.dsitplugin.api.SitResult;
 import net.dvmn2.dsitplugin.api.ToggleType;
 import net.dvmn2.dsitplugin.storage.ToggleStore;
@@ -36,11 +37,14 @@ import org.bukkit.entity.Player;
  * /dsit playertoggle [on|off]                    sitting on players            dsit.playersit.toggle
  * /dsit playertoggle &lt;targets&gt; [on|off]           same, for other players       dsit.admin
  * /dsit reload                                   reload the configuration      dsit.reload
+ * /dlay, /dlegsup, /dbellyflop, /dspin             start or stop a pose          dsit.lay, dsit.legsup,
+ *                                                                                dsit.bellyflop, dsit.spin
  * /dcrawl                                        start or stop crawling        dsit.crawl
  * /dcrawl toggle [on|off]                        automatic crawling            dsit.crawl.toggle
  * /dcrawl toggle &lt;targets&gt; [on|off]               same, for other players       dsit.admin
  * </pre>
- * Short aliases: {@code /sit}, {@code /crawl}.
+ * Short aliases: {@code /sit}, {@code /lay}, {@code /layback}, {@code /legsup}, {@code /bellyflop},
+ * {@code /spin}, {@code /crawl}.
  */
 public final class DSitCommand {
 
@@ -78,6 +82,26 @@ public final class DSitCommand {
                 .build();
     }
 
+    /** Builds {@code /dlay}. */
+    public LiteralCommandNode<CommandSourceStack> createLay() {
+        return poseNode("dlay", PoseType.LAY, Permissions.LAY);
+    }
+
+    /** Builds {@code /dlegsup}. */
+    public LiteralCommandNode<CommandSourceStack> createLegsUp() {
+        return poseNode("dlegsup", PoseType.LEGS_UP, Permissions.LEGSUP);
+    }
+
+    /** Builds {@code /dbellyflop}. */
+    public LiteralCommandNode<CommandSourceStack> createBellyflop() {
+        return poseNode("dbellyflop", PoseType.BELLYFLOP, Permissions.BELLYFLOP);
+    }
+
+    /** Builds {@code /dspin}. */
+    public LiteralCommandNode<CommandSourceStack> createSpin() {
+        return poseNode("dspin", PoseType.SPIN, Permissions.SPIN);
+    }
+
     /** Builds {@code /dcrawl}. */
     public LiteralCommandNode<CommandSourceStack> createCrawl() {
         return Commands.literal("dcrawl")
@@ -97,7 +121,33 @@ public final class DSitCommand {
             Lang.send(player, Lang.Key.NO_PERMISSION);
             return 0;
         }
-        SitResult result = sit.sitFromCommand(player);
+        return report(player, sit.sitFromCommand(player));
+    }
+
+    private LiteralCommandNode<CommandSourceStack> poseNode(String literal, PoseType type, String permission) {
+        return Commands.literal(literal)
+                .requires(src -> has(src, permission))
+                .executes(ctx -> runPose(ctx, type, permission))
+                .build();
+    }
+
+    private int runPose(CommandContext<CommandSourceStack> ctx, PoseType type, String permission) {
+        if (!(ctx.getSource().getExecutor() instanceof Player player)) {
+            Lang.send(ctx.getSource().getSender(), Lang.Key.ONLY_PLAYERS);
+            return 0;
+        }
+        if (!player.hasPermission(permission)) {
+            Lang.send(player, Lang.Key.NO_PERMISSION);
+            return 0;
+        }
+        if (!plugin.arePosesAvailable()) {
+            Lang.send(player, Lang.Key.ERROR_POSES_UNAVAILABLE);
+            return 0;
+        }
+        return report(player, sit.poseFromCommand(player, type));
+    }
+
+    private int report(Player player, SitResult result) {
         Lang.Key error = switch (result) {
             case SUCCESS, STOPPED -> null;
             case NOT_NOW -> Lang.Key.ERROR_NOT_NOW;

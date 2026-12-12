@@ -3,8 +3,6 @@ package net.dvmn2.dsitplugin.model;
 import java.util.UUID;
 
 import net.dvmn2.dsitplugin.api.CrawlMethod;
-import org.bukkit.Location;
-import org.jetbrains.annotations.Nullable;
 
 /** Runtime state of one crawling player. Main thread only. */
 public final class CrawlState {
@@ -14,7 +12,6 @@ public final class CrawlState {
     private final long createdMillis;
     private boolean armed;
     private boolean enteredCorridor;
-    private @Nullable Location barrier;
 
     public CrawlState(UUID player, CrawlMethod method, long createdMillis) {
         this.player = player;
@@ -50,14 +47,5 @@ public final class CrawlState {
 
     public void markEnteredCorridor() {
         this.enteredCorridor = true;
-    }
-
-    /** Returns the block currently replaced by a client-side barrier, or null. */
-    public @Nullable Location barrier() {
-        return barrier;
-    }
-
-    public void setBarrier(@Nullable Location barrier) {
-        this.barrier = barrier;
     }
 }

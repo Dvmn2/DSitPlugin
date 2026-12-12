@@ -7,6 +7,7 @@ Paper plugin that lets players sit on stairs, slabs and carpets, sit on each oth
 - Sit on blocks by right-clicking the top face with an empty hand, or with `/sit`.
 - Stairs get a proper seat: the player sits against the back of the step and looks over its open side.
 - Sit on other players. Stacks of several players are supported, with an optional size limit.
+- Lie down, lie with the legs up, lie face down or spin with `/lay`, `/legsup`, `/bellyflop` and `/spin` (needs PacketEvents).
 - Crawl with `/crawl`, automatically when sneaking in front of a one-block-high passage, or by sneaking twice while looking down.
 - Per-player switches for each feature.
 - Command blacklist while sitting, world blacklist and whitelist.
@@ -16,6 +17,7 @@ Paper plugin that lets players sit on stairs, slabs and carpets, sit on each oth
 
 - Paper 1.21.11, Java 21
 - Optional: PlaceholderAPI
+- Optional but recommended: PacketEvents. It is required for poses, and with it crawling works under partial ceilings (trapdoors, slabs) and at any player scale
 
 ## Installation
 
@@ -33,6 +35,10 @@ Paper plugin that lets players sit on stairs, slabs and carpets, sit on each oth
 | `/dsit playertoggle [on\|off]` | `dsit.playersit.toggle` | Switch sitting on players for yourself |
 | `/dsit playertoggle <targets> [on\|off]` | `dsit.admin` | Same, for other players |
 | `/dsit reload` | `dsit.reload` | Reload `config.yml` |
+| `/dlay`, `/lay`, `/layback` | `dsit.lay` | Lie down, or get up |
+| `/dlegsup`, `/legsup` | `dsit.legsup` | Lie with the legs raised, or get up |
+| `/dbellyflop`, `/bellyflop` | `dsit.bellyflop` | Lie face down, or get up |
+| `/dspin`, `/spin` | `dsit.spin` | Spin, or get up |
 | `/dcrawl`, `/crawl` | `dsit.crawl` | Start or stop crawling |
 | `/dcrawl toggle [on\|off]` | `dsit.crawl.toggle` | Switch automatic crawling for yourself |
 | `/dcrawl toggle <targets> [on\|off]` | `dsit.admin` | Same, for other players |
@@ -51,12 +57,17 @@ Without `on` or `off` the switch is inverted.
 | `dsit.crawl` | everyone | Use `/dcrawl` |
 | `dsit.crawl.sneak` | everyone | Start crawling automatically |
 | `dsit.crawl.toggle` | everyone | Use `/dcrawl toggle` |
+| `dsit.lay` | everyone | Use `/dlay` |
+| `dsit.legsup` | everyone | Use `/dlegsup` |
+| `dsit.bellyflop` | everyone | Use `/dbellyflop` |
+| `dsit.spin` | everyone | Use `/dspin` |
 | `dsit.kick.sit` | op | Take a block another player already sits on |
+| `dsit.kick.pose` | op | Take a block another player already lies on |
 | `dsit.bypass.command` | nobody | Use blacklisted commands while sitting |
 | `dsit.bypass.world` | nobody | Ignore the world blacklist and whitelist |
 | `dsit.bypass` | nobody | Both bypass permissions |
 | `dsit.reload` | op | Use `/dsit reload` |
-| `dsit.admin` | op | `dsit.reload`, `dsit.kick.sit` and targeted toggles; does not include bypass |
+| `dsit.admin` | op | `dsit.reload`, `dsit.kick.sit`, `dsit.kick.pose` and targeted toggles; does not include bypass |
 
 ## Configuration
 
@@ -94,6 +105,12 @@ File: `plugins/DSitPlugin/config.yml`. Reload with `/dsit reload`; active seats,
 | `settings.crawl.double-sneak-pitch-degrees` | int | `75` | `0..90` | Minimum look-down angle |
 | `settings.crawl.double-sneak-window-ms` | int | `400` | `50..5000` | Maximum time between the two sneaks, milliseconds |
 | `settings.crawl.default-enabled` | boolean | `true` | | Default of the personal switch |
+| `settings.pose.allow-interaction` | boolean | `false` | | Allow clicking, hitting and shooting in a pose |
+| `settings.pose.reset-rest` | boolean | `true` | | Reset the time since last rest when lying down |
+| `settings.pose.snoring-sounds` | boolean | `false` | | Snoring while lying |
+| `settings.pose.snoring-night-only` | boolean | `true` | | Snore only at night |
+| `settings.pose.skip-night` | boolean | `true` | | Lying players do not prevent skipping the night |
+| `settings.pose.spin-nausea` | boolean | `false` | | Nausea after the spin pose |
 | `settings.world-blacklist` | list | empty | | Worlds where the plugin is disabled |
 | `settings.world-whitelist` | list | empty | | If not empty, the only worlds where the plugin works |
 | `settings.material-blacklist` | list | empty | | Blocks that can never be sat on |
@@ -113,7 +130,7 @@ settings:
 
 A command blacklist entry matches the command name only; `/minecraft:skin` is treated as `skin`.
 
-Placeholders (PlaceholderAPI): `%dsit_sitting%`, `%dsit_crawling%`, `%dsit_toggle%`, `%dsit_playertoggle%`, `%dsit_crawltoggle%`; each returns `true` or `false`.
+Placeholders (PlaceholderAPI): `%dsit_sitting%`, `%dsit_posing%`, `%dsit_pose%` (`none`, `lay`, `legs_up`, `bellyflop` or `spin`), `%dsit_crawling%`, `%dsit_toggle%`, `%dsit_playertoggle%`, `%dsit_crawltoggle%`; all but `%dsit_pose%` return `true` or `false`.
 
 ## Data
 
@@ -134,6 +151,8 @@ None.
 - **"This spot is already taken".** Another player sits there. Enable `settings.allow-multiple-per-block` or give the permission `dsit.kick.sit`.
 - **A command is refused while sitting.** It is in `settings.command-blacklist`; give `dsit.bypass.command` or remove it.
 - **Crawling does not start automatically.** The player needs `dsit.crawl.sneak`, `settings.crawl.corridor` or `settings.crawl.double-sneak`, the personal switch on, and must stand on the ground.
+- **"Poses are unavailable".** Install the PacketEvents plugin (the Spigot/Paper build) and restart the server.
+- **Poses look wrong or the console shows packet errors.** Update PacketEvents to the latest release for your Minecraft version.
 - **Console warnings about the config.** An invalid value was replaced by its default; the message names the key.
 
 ## License

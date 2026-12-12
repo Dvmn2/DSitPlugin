@@ -47,11 +47,12 @@ public final class SeatGeometry {
      * @param yaw     yaw of the sitting entity, degrees
      * @param anchor  horizontal position used when the seat is not centred, or null for the block centre
      * @param feetY   Y of the entity's feet used when the seat is not centred, or null to use the block top
+     * @param stairGeometry true to use the stair seat for lower stairs (normal seats), false for flat poses
      */
     public static Placement compute(Block block, double bonus, SeatOptions options, float yaw,
-                                    @Nullable Vector anchor, @Nullable Double feetY) {
+                                    @Nullable Vector anchor, @Nullable Double feetY, boolean stairGeometry) {
         BlockData data = block.getBlockData();
-        if (data instanceof Stairs stairs && stairs.getHalf() == Bisected.Half.BOTTOM) {
+        if (stairGeometry && data instanceof Stairs stairs && stairs.getHalf() == Bisected.Half.BOTTOM) {
             return stairs(block, stairs, bonus, options);
         }
         double x = block.getX() + BLOCK_CENTER;

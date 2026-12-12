@@ -5,7 +5,7 @@ api-version: '1.21'
 description: Sit on blocks, sit on players and crawl.
 authors: [DVMN2]
 load: POSTWORLD
-softdepend: [PlaceholderAPI]
+softdepend: [PlaceholderAPI, packetevents]
 
 permissions:
   dsit.sit:
@@ -32,6 +32,21 @@ permissions:
   dsit.crawl.toggle:
     description: Switch automatic crawling on and off for yourself
     default: true
+  dsit.lay:
+    description: Use /dlay
+    default: true
+  dsit.legsup:
+    description: Use /dlegsup
+    default: true
+  dsit.bellyflop:
+    description: Use /dbellyflop
+    default: true
+  dsit.spin:
+    description: Use /dspin
+    default: true
+  dsit.kick.pose:
+    description: Take a block another player already lies on
+    default: op
   dsit.kick.sit:
     description: Take a block that another player already sits on
     default: op
@@ -56,3 +71,4 @@ permissions:
     children:
       dsit.reload: true
       dsit.kick.sit: true
+      dsit.kick.pose: true

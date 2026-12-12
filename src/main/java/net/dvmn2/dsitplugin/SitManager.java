@@ -11,12 +11,17 @@ import java.util.UUID;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 
+import net.dvmn2.dsitplugin.api.PoseType;
 import net.dvmn2.dsitplugin.api.SeatOptions;
 import net.dvmn2.dsitplugin.api.SitResult;
 import net.dvmn2.dsitplugin.api.StopReason;
 import net.dvmn2.dsitplugin.api.ToggleType;
 import net.dvmn2.dsitplugin.api.event.GetUpEvent;
+import net.dvmn2.dsitplugin.api.event.PoseEvent;
+import net.dvmn2.dsitplugin.api.event.PoseStopEvent;
 import net.dvmn2.dsitplugin.api.event.PreGetUpEvent;
+import net.dvmn2.dsitplugin.api.event.PrePoseEvent;
+import net.dvmn2.dsitplugin.api.event.PrePoseStopEvent;
 import net.dvmn2.dsitplugin.api.event.PreSitEvent;
 import net.dvmn2.dsitplugin.api.event.SitEvent;
 import net.dvmn2.dsitplugin.model.BlockKey;
@@ -30,52 +35,65 @@ import org.bukkit.World;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
 import org.bukkit.block.data.BlockData;
-import org.bukkit.entity.Entity;
 import org.bukkit.entity.ArmorStand;
+import org.bukkit.entity.Entity;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
+import org.bukkit.event.Event;
 import org.bukkit.event.player.PlayerTeleportEvent;
 import org.bukkit.plugin.Plugin;
 import org.bukkit.scheduler.BukkitTask;
 import org.bukkit.util.Vector;
 import org.jetbrains.annotations.Nullable;
 
-/** Owns every seat on blocks: creation, removal, validation and the per-tick upkeep. Main thread only. */
+/**
+ * Owns every seat on blocks, including poses (a pose is a seat with a pose type): creation, removal, validation
+ * and the per-tick upkeep. Main thread only.
+ */
 public final class SitManager {
 
     private static final long TICK_PERIOD_TICKS = 1L;
     private static final int VALIDATE_INTERVAL_TICKS = 10;
-    private static final int PISTON_GRACE_TICKS = 6;
     private static final float ROTATION_EPSILON_DEGREES = 1.0f;
+    private static final int PISTON_GRACE_TICKS = 6;
 
     /**
      * Extra inputs of a sit request that are not part of the public options.
      *
-     * @param anchor         horizontal position for a non-centred seat, or null
-     * @param feetY          Y of the feet for a non-centred seat, or null
-     * @param kickOccupants  true to remove the current occupants of the block first
+     * @param anchor        horizontal position for a non-centred seat, or null
+     * @param feetY         Y of the feet for a non-centred seat, or null
+     * @param kickOccupants true to remove the current occupants of the block first
+     * @param pose          the pose to show, or null for a normal seat
      */
-    public record SitContext(@Nullable Vector anchor, @Nullable Double feetY, boolean kickOccupants) {
+    public record SitContext(@Nullable Vector anchor, @Nullable Double feetY, boolean kickOccupants,
+                             @Nullable PoseType pose) {
 
-        public static final SitContext NONE = new SitContext(null, null, false);
+        public static final SitContext NONE = new SitContext(null, null, false, null);
+
+        /** Returns a context for a pose without extra inputs. */
+        public static SitContext ofPose(PoseType pose) {
+            return new SitContext(null, null, false, pose);
+        }
     }
 
     private final Plugin plugin;
     private final Supplier<DSitSettings> settings;
+    private final PluginKeys keys;
     private final SeatFactory factory;
     private final OperationGuard guard;
     private final ToggleStore toggles;
     private final SitRules rules;
+    private final PoseEffects effects;
     private final Predicate<Player> isCrawling;
     private final Map<UUID, SitSeat> byEntity = new HashMap<>();
     private final Map<BlockKey, Set<SitSeat>> byBlock = new HashMap<>();
     private final Set<UUID> seatEntityIds = new HashSet<>();
-    private final PluginKeys keys;
     private BukkitTask task;
     private long tickCounter;
 
     public SitManager(Plugin plugin, Supplier<DSitSettings> settings, PluginKeys keys, SeatFactory factory,
-                      OperationGuard guard, ToggleStore toggles, SitRules rules, Predicate<Player> isCrawling) {
+                      OperationGuard guard, ToggleStore toggles, SitRules rules, PoseEffects effects,
+                      Predicate<Player> isCrawling) {
         this.plugin = plugin;
         this.settings = settings;
         this.keys = keys;
@@ -83,6 +101,7 @@ public final class SitManager {
         this.guard = guard;
         this.toggles = toggles;
         this.rules = rules;
+        this.effects = effects;
         this.isCrawling = isCrawling;
     }
 
@@ -111,19 +130,37 @@ public final class SitManager {
         return byEntity.get(entity.getUniqueId());
     }
 
-    /** Returns a copy of the seats on a block. */
+    /** Returns a copy of the seats on a block, poses included. */
     public List<SitSeat> getSeats(Block block) {
         Set<SitSeat> seats = byBlock.get(BlockKey.of(block));
         return seats == null ? List.of() : List.copyOf(seats);
     }
 
-    /** Returns true if the entity sits on a block. */
-    public boolean isSitting(UUID entityId) {
+    /** Returns true if the entity has a seat of any kind, a pose included. */
+    public boolean hasSeat(UUID entityId) {
         return byEntity.containsKey(entityId);
     }
 
-    public boolean isOccupied(Block block) {
-        return byBlock.containsKey(BlockKey.of(block));
+    /** Returns true if the entity sits on a block and is not in a pose. */
+    public boolean isSitting(UUID entityId) {
+        SitSeat seat = byEntity.get(entityId);
+        return seat != null && !seat.isPose();
+    }
+
+    /** Returns true if the entity is in a pose. */
+    public boolean isPosing(UUID entityId) {
+        SitSeat seat = byEntity.get(entityId);
+        return seat != null && seat.isPose();
+    }
+
+    /** Returns true if a seat of the given kind (pose or normal) is on the block. */
+    public boolean isOccupied(Block block, boolean pose) {
+        for (SitSeat seat : getSeats(block)) {
+            if (seat.isPose() == pose) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** Returns true if the entity is a seat entity of an active seat. */
@@ -131,24 +168,26 @@ public final class SitManager {
         return seatEntityIds.contains(seatEntityId);
     }
 
-    /** Seats an entity on a block, firing the pre and post events. */
+    /** Seats an entity on a block or puts a player into a pose, firing the pre and post events. */
     public SitResult sit(LivingEntity entity, Block block, SeatOptions options, SitContext context) {
-        PreSitEvent pre = new PreSitEvent(entity, block);
-        plugin.getServer().getPluginManager().callEvent(pre);
-        if (pre.isCancelled()) {
+        PoseType pose = context.pose();
+        if (pose != null && (!(entity instanceof Player) || !effects.isAvailable())) {
+            return SitResult.FAILED;
+        }
+        if (callPreStart(entity, block, pose)) {
             return SitResult.CANCELLED;
         }
         SitSeat old = byEntity.get(entity.getUniqueId());
         if (old != null && !stop(old, StopReason.SWITCH, false)) {
             return SitResult.CANCELLED;
         }
-        if (context.kickOccupants() && !kickOccupants(block)) {
+        if (context.kickOccupants() && !kickOccupants(block, pose != null)) {
             return SitResult.CANCELLED;
         }
         double bonus = settings.get().sit().materials().bonus(block.getBlockData());
         Location entityLocation = entity.getLocation();
         SeatGeometry.Placement placement = SeatGeometry.compute(block, bonus, options, entityLocation.getYaw(),
-                context.anchor(), context.feetY());
+                context.anchor(), context.feetY(), pose == null);
         ArmorStand seatEntity = factory.spawnSeat(placement.attach());
         if (seatEntity == null) {
             return SitResult.FAILED;
@@ -158,43 +197,26 @@ public final class SitManager {
             return SitResult.FAILED;
         }
         SitSeat seat = new SitSeat(entity, seatEntity, block, placement.attach(), placement.stand(),
-                entityLocation.clone(), placement.rotating(), System.currentTimeMillis());
+                entityLocation.clone(), placement.rotating(), System.currentTimeMillis(), pose);
         register(seat);
+        if (pose != null && !beginPose(seat, (Player) entity, placement, options)) {
+            unregister(seat);
+            guard.run(entity, seatEntity::remove);
+            return SitResult.FAILED;
+        }
         showHint(entity);
-        plugin.getServer().getPluginManager().callEvent(new SitEvent(seat));
+        callStarted(seat);
         return SitResult.SUCCESS;
     }
 
     /** Handles the sit command: toggles the seat of the player or creates one under the feet. */
     public SitResult sitFromCommand(Player player) {
-        SitSeat existing = getSeat(player);
-        if (existing != null) {
-            return stop(existing, StopReason.GET_UP, true) ? SitResult.STOPPED : SitResult.CANCELLED;
-        }
-        if (!player.isValid() || player.isSneaking() || !player.isOnGround() || player.getVehicle() != null
-                || player.isSleeping() || isCrawling.test(player)) {
-            return SitResult.NOT_NOW;
-        }
-        if (!rules.isWorldAllowed(player)) {
-            return SitResult.WORLD_DENIED;
-        }
-        DSitSettings current = settings.get();
-        Block support = rules.supportBlock(player);
-        boolean centered = current.centerOnBlock();
-        if (rules.isBlacklisted(support) || !rules.isCommandSafe(support, centered)) {
-            return SitResult.LOCATION_DENIED;
-        }
-        boolean kick = false;
-        if (!current.allowMultiplePerBlock() && isOccupied(support)) {
-            if (!player.hasPermission(Permissions.KICK_SIT)) {
-                return SitResult.OCCUPIED;
-            }
-            kick = true;
-        }
-        Location location = player.getLocation();
-        SeatOptions options = SeatOptions.defaults().withCentered(centered).withForced(true);
-        SitContext context = new SitContext(location.toVector(), location.getY(), kick);
-        return sit(player, support, options, context);
+        return startFromCommand(player, null);
+    }
+
+    /** Handles a pose command: toggles the pose of the player or starts one under the feet. */
+    public SitResult poseFromCommand(Player player, PoseType type) {
+        return startFromCommand(player, type);
     }
 
     /** Handles a right click on the top face of a block. */
@@ -211,18 +233,18 @@ public final class SitManager {
             return SitResult.LOCATION_DENIED;
         }
         boolean kick = false;
-        if (!current.allowMultiplePerBlock() && isOccupied(block)) {
+        if (!current.allowMultiplePerBlock() && isOccupied(block, false)) {
             if (!player.hasPermission(Permissions.KICK_SIT)) {
                 return SitResult.OCCUPIED;
             }
             kick = true;
         }
         SeatOptions options = SeatOptions.defaults().withCentered(current.centerOnBlock());
-        return sit(player, block, options, new SitContext(clickPoint, null, kick));
+        return sit(player, block, options, new SitContext(clickPoint, null, kick, null));
     }
 
     /**
-     * Removes a seat.
+     * Removes a seat or a pose.
      *
      * @return false only if a listener cancelled the stop
      */
@@ -230,12 +252,11 @@ public final class SitManager {
         if (byEntity.get(seat.getEntity().getUniqueId()) != seat) {
             return true;
         }
-        PreGetUpEvent pre = new PreGetUpEvent(seat, reason);
-        plugin.getServer().getPluginManager().callEvent(pre);
-        if (reason.isCancellable() && pre.isCancelled()) {
+        if (callPreStop(seat, reason)) {
             return false;
         }
         unregister(seat);
+        effects.end(seat);
         LivingEntity entity = seat.getEntity();
         guard.run(entity, () -> {
             seat.seatEntity().remove();
@@ -243,7 +264,7 @@ public final class SitManager {
                 moveToStand(seat, entity);
             }
         });
-        plugin.getServer().getPluginManager().callEvent(new GetUpEvent(seat, reason));
+        callStopped(seat, reason);
         return true;
     }
 
@@ -274,7 +295,7 @@ public final class SitManager {
         return true;
     }
 
-    /** Moves the seats of blocks pushed or pulled by a piston. */
+    /** Moves the seats of blocks pushed or pulled by a piston. Poses end instead of moving. */
     public void moveBlocks(List<Block> blocks, BlockFace direction) {
         // Collect first: a chain of pushed blocks must not carry a seat further each time it lands on the next block.
         Map<SitSeat, Block> targets = new LinkedHashMap<>();
@@ -284,12 +305,18 @@ public final class SitManager {
                 targets.put(seat, target);
             }
         }
-        targets.forEach(this::relocate);
+        targets.forEach((seat, target) -> {
+            if (seat.isPose()) {
+                stop(seat, StopReason.BLOCK_BREAK, true);
+            } else {
+                relocate(seat, target);
+            }
+        });
     }
 
-    /** Moves a seat to another block of the same world. */
+    /** Moves a seat to another block of the same world. Poses cannot be moved. */
     public boolean moveSeat(SitSeat seat, Block newBlock) {
-        if (byEntity.get(seat.getEntity().getUniqueId()) != seat
+        if (seat.isPose() || byEntity.get(seat.getEntity().getUniqueId()) != seat
                 || !seat.getBlock().getWorld().equals(newBlock.getWorld())) {
             return false;
         }
@@ -320,6 +347,51 @@ public final class SitManager {
         }
     }
 
+    private SitResult startFromCommand(Player player, @Nullable PoseType pose) {
+        SitSeat existing = getSeat(player);
+        if (existing != null) {
+            if (existing.getPoseType() != pose) {
+                return SitResult.NOT_NOW;
+            }
+            return stop(existing, StopReason.GET_UP, true) ? SitResult.STOPPED : SitResult.CANCELLED;
+        }
+        if (pose != null && !effects.isAvailable()) {
+            return SitResult.FAILED;
+        }
+        if (!player.isValid() || player.isSneaking() || !player.isOnGround() || player.getVehicle() != null
+                || player.isSleeping() || isCrawling.test(player)) {
+            return SitResult.NOT_NOW;
+        }
+        if (!rules.isWorldAllowed(player)) {
+            return SitResult.WORLD_DENIED;
+        }
+        DSitSettings current = settings.get();
+        Block support = rules.supportBlock(player);
+        boolean centered = current.centerOnBlock();
+        if (rules.isBlacklisted(support) || !rules.isCommandSafe(support, centered)) {
+            return SitResult.LOCATION_DENIED;
+        }
+        boolean kick = false;
+        if (!current.allowMultiplePerBlock() && isOccupied(support, pose != null)) {
+            String kickPermission = pose != null ? Permissions.KICK_POSE : Permissions.KICK_SIT;
+            if (!player.hasPermission(kickPermission)) {
+                return SitResult.OCCUPIED;
+            }
+            kick = true;
+        }
+        Location location = player.getLocation();
+        SeatOptions options = SeatOptions.defaults().withCentered(centered).withForced(true);
+        SitContext context = new SitContext(location.toVector(), location.getY(), kick, pose);
+        return sit(player, support, options, context);
+    }
+
+    private boolean beginPose(SitSeat seat, Player player, SeatGeometry.Placement placement, SeatOptions options) {
+        Location attach = placement.attach();
+        Location point = attach.clone().subtract(options.offsetX(), 0.0, options.offsetZ());
+        double baseY = attach.getY() - SeatGeometry.ALIGN_BLOCKS - options.offsetY();
+        return effects.begin(seat, player, point, baseY);
+    }
+
     private void relocate(SitSeat seat, Block newBlock) {
         removeFromBlock(seat);
         seat.relocate(newBlock);
@@ -336,9 +408,9 @@ public final class SitManager {
         });
     }
 
-    private boolean kickOccupants(Block block) {
+    private boolean kickOccupants(Block block, boolean pose) {
         for (SitSeat other : getSeats(block)) {
-            if (!stop(other, StopReason.KICKED, true)) {
+            if (other.isPose() == pose && !stop(other, StopReason.KICKED, true)) {
                 return false;
             }
         }
@@ -382,6 +454,42 @@ public final class SitManager {
         }
     }
 
+    private void call(Event event) {
+        plugin.getServer().getPluginManager().callEvent(event);
+    }
+
+    /** Fires the "before" event of a seat or pose start; returns true if it was cancelled. */
+    private boolean callPreStart(LivingEntity entity, Block block, @Nullable PoseType pose) {
+        if (pose != null) {
+            PrePoseEvent event = new PrePoseEvent((Player) entity, block, pose);
+            call(event);
+            return event.isCancelled();
+        }
+        PreSitEvent event = new PreSitEvent(entity, block);
+        call(event);
+        return event.isCancelled();
+    }
+
+    private void callStarted(SitSeat seat) {
+        call(seat.isPose() ? new PoseEvent(seat) : new SitEvent(seat));
+    }
+
+    /** Fires the "before" event of a stop; returns true if the stop must be abandoned. */
+    private boolean callPreStop(SitSeat seat, StopReason reason) {
+        if (seat.isPose()) {
+            PrePoseStopEvent event = new PrePoseStopEvent(seat, reason);
+            call(event);
+            return reason.isCancellable() && event.isCancelled();
+        }
+        PreGetUpEvent event = new PreGetUpEvent(seat, reason);
+        call(event);
+        return reason.isCancellable() && event.isCancelled();
+    }
+
+    private void callStopped(SitSeat seat, StopReason reason) {
+        call(seat.isPose() ? new PoseStopEvent(seat, reason) : new GetUpEvent(seat, reason));
+    }
+
     private void tick() {
         tickCounter++;
         boolean validate = tickCounter % VALIDATE_INTERVAL_TICKS == 0;
@@ -393,6 +501,9 @@ public final class SitManager {
             }
             if (seat.isRotating()) {
                 rotate(seat);
+            }
+            if (seat.isPose()) {
+                effects.tick(seat, tickCounter);
             }
             if (validate && tickCounter >= seat.graceUntilTick()) {
                 validateBlock(seat);

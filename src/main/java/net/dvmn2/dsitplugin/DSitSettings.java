@@ -21,6 +21,7 @@ public record DSitSettings(
         Sit sit,
         PlayerSit playerSit,
         Crawl crawl,
+        Pose pose,
         Set<String> worldBlacklist,
         Set<String> worldWhitelist,
         BlockEntryRegistry materialBlacklist,
@@ -57,6 +58,11 @@ public record DSitSettings(
                         int doubleSneakPitchDegrees, int doubleSneakWindowMs, boolean defaultEnabled) {
     }
 
+    /** Poses. */
+    public record Pose(boolean allowInteraction, boolean resetRest, boolean snoringSounds,
+                       boolean snoringNightOnly, boolean skipNight, boolean spinNausea) {
+    }
+
     /** Reads the snapshot; invalid values produce a warning and fall back to the default. */
     public static DSitSettings parse(ConfigurationSection config, Logger log) {
         return new DSitSettings(
@@ -70,6 +76,7 @@ public record DSitSettings(
                 parseSit(config, log),
                 parsePlayerSit(config, log),
                 parseCrawl(config, log),
+                parsePose(config),
                 Set.copyOf(config.getStringList(ROOT + "world-blacklist")),
                 Set.copyOf(config.getStringList(ROOT + "world-whitelist")),
                 BlockEntryRegistry.parse(config.getStringList(ROOT + "material-blacklist"),
@@ -131,6 +138,17 @@ public record DSitSettings(
                 readInt(config, p + "double-sneak-window-ms", DEFAULT_DOUBLE_SNEAK_WINDOW_MS, 50,
                         MAX_DOUBLE_SNEAK_WINDOW_MS, log),
                 config.getBoolean(p + "default-enabled", true));
+    }
+
+    private static Pose parsePose(ConfigurationSection config) {
+        String p = ROOT + "pose.";
+        return new Pose(
+                config.getBoolean(p + "allow-interaction", false),
+                config.getBoolean(p + "reset-rest", true),
+                config.getBoolean(p + "snoring-sounds", false),
+                config.getBoolean(p + "snoring-night-only", true),
+                config.getBoolean(p + "skip-night", true),
+                config.getBoolean(p + "spin-nausea", false));
     }
 
     private static Set<String> parseCommandBlacklist(ConfigurationSection config) {

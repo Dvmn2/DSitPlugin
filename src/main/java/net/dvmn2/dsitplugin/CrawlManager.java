@@ -17,33 +17,22 @@ import net.dvmn2.dsitplugin.api.event.PreCrawlStopEvent;
 import net.dvmn2.dsitplugin.model.CrawlState;
 import net.dvmn2.dsitplugin.storage.ToggleStore;
 import net.dvmn2.dsitplugin.util.CorridorProbe;
+import net.dvmn2.dsitplugin.util.CrawlGeometry;
 import org.bukkit.Bukkit;
 import org.bukkit.GameMode;
 import org.bukkit.Location;
-import org.bukkit.Material;
-import org.bukkit.World;
-import org.bukkit.attribute.Attribute;
-import org.bukkit.attribute.AttributeInstance;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
-import org.bukkit.block.data.BlockData;
 import org.bukkit.entity.Player;
 import org.bukkit.plugin.Plugin;
-import org.bukkit.util.BoundingBox;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * Owns crawling players. A crawl keeps the swimming pose with a client-side barrier above the player's head, so
- * the client does not stand up. The barrier is never placed on the server. Main thread only.
+ * Owns crawling players. A crawl keeps the swimming pose with a client-side ceiling above the player's head, so
+ * the client does not stand up. The ceiling never exists on the server. Main thread only.
  */
 public final class CrawlManager {
 
-    private static final double SWIM_HEIGHT_BLOCKS = 0.6;
-    private static final double CROUCH_HEIGHT_BLOCKS = 1.5;
-    private static final double PROBE_MARGIN_BLOCKS = 0.01;
-    private static final double FLOAT_TOLERANCE_BLOCKS = 1.0E-6;
-    private static final double MIN_SCALE = 0.0625;
-    private static final double MAX_SCALE = 16.0;
     private static final double NANOS_PER_MILLI = 1_000_000.0;
     private static final long ARM_DELAY_TICKS = 1L;
 
@@ -51,15 +40,17 @@ public final class CrawlManager {
     private final Supplier<DSitSettings> settings;
     private final ToggleStore toggles;
     private final WorldRules worldRules;
+    private final CeilingRenderer ceiling;
     private final Map<UUID, CrawlState> states = new HashMap<>();
     private final Map<UUID, Long> lastSneakNanos = new HashMap<>();
-    private final BlockData barrierData = Material.BARRIER.createBlockData();
 
-    public CrawlManager(Plugin plugin, Supplier<DSitSettings> settings, ToggleStore toggles, WorldRules worldRules) {
+    public CrawlManager(Plugin plugin, Supplier<DSitSettings> settings, ToggleStore toggles, WorldRules worldRules,
+                        CeilingRenderer ceiling) {
         this.plugin = plugin;
         this.settings = settings;
         this.toggles = toggles;
         this.worldRules = worldRules;
+        this.ceiling = ceiling;
     }
 
     /** Stops every crawl. */
@@ -139,7 +130,7 @@ public final class CrawlManager {
         CrawlState state = new CrawlState(player.getUniqueId(), method, System.currentTimeMillis());
         states.put(player.getUniqueId(), state);
         player.setSwimming(true);
-        updateBarrier(player, state, player.getLocation());
+        ceiling.update(player, player.getLocation(), CrawlGeometry.scaleOf(player));
         if (settings.get().showHints()) {
             player.sendActionBar(Lang.get(Lang.Key.HINT_GET_UP, player));
         }
@@ -164,7 +155,7 @@ public final class CrawlManager {
             return false;
         }
         states.remove(player.getUniqueId());
-        clearBarrier(player, state);
+        ceiling.clear(player);
         player.setSwimming(false);
         plugin.getServer().getPluginManager().callEvent(new CrawlStopEvent(player, reason));
         return true;
@@ -180,7 +171,7 @@ public final class CrawlManager {
             stop(player, StopReason.ENVIRONMENT);
             return;
         }
-        updateBarrier(player, state, to);
+        ceiling.update(player, to, CrawlGeometry.scaleOf(player));
         if (state.isArmed() && state.method() == CrawlMethod.CORRIDOR) {
             trackCorridor(player, state, to);
         }
@@ -226,73 +217,5 @@ public final class CrawlManager {
     private boolean isBadEnvironment(Player player) {
         return player.isInWater() || player.isFlying() || player.isGliding()
                 || player.getGameMode() == GameMode.SPECTATOR;
-    }
-
-    private void updateBarrier(Player player, CrawlState state, Location feet) {
-        Location wanted = chooseBarrier(feet, scaleOf(player));
-        Location current = state.barrier();
-        if (wanted == null ? current == null : wanted.equals(current)) {
-            return;
-        }
-        clearBarrier(player, state);
-        if (wanted != null) {
-            player.sendBlockChange(wanted, barrierData);
-            state.setBarrier(wanted);
-        }
-    }
-
-    /**
-     * Picks the block for the client-side barrier. Its bottom must be above the swimming hitbox
-     * (0.6 * scale) and below the crouching hitbox (1.5 * scale), otherwise the client either collides with it
-     * or is allowed to stand up. Only passable blocks are replaced, so no visible block disappears.
-     */
-    private @Nullable Location chooseBarrier(Location feet, double scale) {
-        double swimTop = feet.getY() + SWIM_HEIGHT_BLOCKS * scale;
-        double probeY = feet.getY() + CROUCH_HEIGHT_BLOCKS * scale - PROBE_MARGIN_BLOCKS;
-        World world = feet.getWorld();
-        int x = feet.getBlockX();
-        int z = feet.getBlockZ();
-        if (hasRealCeiling(world.getBlockAt(x, (int) Math.floor(probeY), z), feet.getX(), probeY, feet.getZ())) {
-            return null;
-        }
-        double middle = (swimTop + probeY) / 2.0;
-        Block best = null;
-        double bestDistance = Double.MAX_VALUE;
-        for (int y = (int) Math.ceil(swimTop - FLOAT_TOLERANCE_BLOCKS); y <= probeY; y++) {
-            Block candidate = world.getBlockAt(x, y, z);
-            double distance = Math.abs(y - middle);
-            if (candidate.isPassable() && distance < bestDistance) {
-                best = candidate;
-                bestDistance = distance;
-            }
-        }
-        return best == null ? null : best.getLocation();
-    }
-
-    private double scaleOf(Player player) {
-        AttributeInstance attribute = player.getAttribute(Attribute.SCALE);
-        double scale = attribute == null ? 1.0 : attribute.getValue();
-        return Math.max(MIN_SCALE, Math.min(MAX_SCALE, scale));
-    }
-
-    private void clearBarrier(Player player, CrawlState state) {
-        Location barrier = state.barrier();
-        if (barrier == null) {
-            return;
-        }
-        state.setBarrier(null);
-        if (barrier.getWorld() != null && barrier.getWorld().equals(player.getWorld())) {
-            player.sendBlockChange(barrier, barrier.getBlock().getBlockData());
-        }
-    }
-
-    private boolean hasRealCeiling(Block block, double x, double y, double z) {
-        Location origin = block.getLocation();
-        for (BoundingBox box : block.getCollisionShape().getBoundingBoxes()) {
-            if (box.shift(origin).contains(x, y, z)) {
-                return true;
-            }
-        }
-        return false;
     }
 }

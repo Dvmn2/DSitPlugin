@@ -5,8 +5,8 @@ Paper plugin that lets players sit on blocks, sit on each other and crawl. Compa
 ## Requirements
 
 - Minecraft 1.21.11, Paper, Java 21
-- Optional: PlaceholderAPI 2.11.x (compile-time `compileOnly`, runtime `softdepend`)
-- Poses (`lay`, `legsup`, `bellyflop`, `spin`) are not implemented yet; they are planned as a second stage on top of PacketEvents.
+- Optional: PlaceholderAPI 2.11.x (`compileOnly`, runtime `softdepend`)
+- Optional: PacketEvents (`compileOnly com.github.retrooper:packetevents-spigot:2.14.0`, runtime `softdepend` on the plugin `packetevents`, not shaded). Without it poses are unavailable and crawling falls back to barrier blocks.
 
 ## Build and run
 
@@ -29,9 +29,12 @@ Package `net.dvmn2.dsitplugin`:
 | `PluginKeys` | PDC key and role (`SEAT`, `SPACER`) of entities created by the plugin |
 | `OperationGuard` | marks entities the plugin is mounting, dismounting or teleporting, so listeners ignore own operations |
 | `WorldRules` | world blacklist/whitelist and `dsit.bypass.world` |
-| `SeatFactory` | spawns marker armor stands (seats on blocks) and `Interaction` entities (spacers between stacked players) |
+| `SeatFactory` | spawns marker armor stands (seats on blocks and poses) and `Interaction` entities (spacers between stacked players) |
+| `PoseEffects` | side effects of a pose: invisible real player, twin lifecycle, rest reset, night skipping, snoring, nausea |
+| `Twin`, `TwinFactory` | the copy other players see; implemented in `packet` |
+| `CeilingRenderer`, `BarrierCeiling` | client-side crawl ceiling; the barrier version is the fallback without PacketEvents |
 | `SitRules` | stateless checks for a seat (blacklist, headroom, distance, ray trace) |
-| `SitManager` | seats on blocks: create, stop, validate, rotate, piston relocation |
+| `SitManager` | seats on blocks and poses (a pose is a seat with a pose type): create, stop, validate, rotate, piston relocation |
 | `PlayerSitManager` | stacks of players: links, spacers, eject, get off |
 | `CrawlManager` | crawl state, client-side barrier, corridor and double-sneak starts |
 | `DSitApiImpl` | implementation of the public API |
@@ -40,10 +43,11 @@ Package `net.dvmn2.dsitplugin`:
 | `api.event` | Bukkit events (pre events are cancellable) |
 | `command.DSitCommand` | Brigadier trees `createSit()` and `createCrawl()` |
 | `config.BlockEntryRegistry` | parser and index of block entries (`name;bonus[state]`, `#tag`) |
-| `listener` | `SitListener`, `PlayerSitListener`, `CrawlListener`, `BlockChangeListener`, `SessionListener` |
+| `listener` | `SitListener`, `PlayerSitListener`, `PoseListener`, `CrawlListener`, `BlockChangeListener`, `SessionListener` |
 | `model` | `SitSeat`, `PlayerLink`, `CrawlState`, `BlockKey` |
 | `storage.ToggleStore` | personal switches, YAML, async atomic writes |
-| `util` | `SeatGeometry`, `CorridorProbe`, `Angles`, `AtomicFiles` |
+| `util` | `SeatGeometry`, `CrawlGeometry`, `CorridorProbe`, `Angles`, `AtomicFiles` |
+| `packet` | everything that touches PacketEvents: `PacketTwin`, `PacketTwinFactory`, `ShulkerCeiling`, `Packets`. Nothing outside this package imports PacketEvents, so the plugin runs without it |
 
 Threading: everything that touches the Bukkit API runs on the main thread. The only async work is writing `toggles.yml` from a serialized snapshot.
 
@@ -67,6 +71,7 @@ All methods must be called from the main thread. API calls do not check permissi
 | Area | Methods |
 |---|---|
 | Sit | `isSitting`, `getSeat`, `getSeats`, `sit`, `moveSeat`, `stopSit` |
+| Poses | `isPosing`, `getPoseType`, `pose`, `arePosesAvailable` (a pose is a `Seat` with `getPoseType() != null`; `stopSit` ends it) |
 | PlayerSit | `isSittingOnPlayer`, `hasPlayerPassengers`, `sitOnPlayer`, `stopPlayerSit` |
 | Crawl | `isCrawling`, `startCrawl`, `stopCrawl` |
 | Toggles | `getToggle`, `setToggle` (`ToggleType`: `SIT`, `PLAYER_SIT`, `CRAWL`) |
@@ -77,6 +82,8 @@ Events (package `net.dvmn2.dsitplugin.api.event`):
 |---|---|---|
 | `PreSitEvent` / `SitEvent` | yes / no | before / after an entity sits on a block |
 | `PreGetUpEvent` / `GetUpEvent` | if `reason.isCancellable()` / no | before / after a seat is removed |
+| `PrePoseEvent` / `PoseEvent` | yes / no | before / after a player goes into a pose |
+| `PrePoseStopEvent` / `PoseStopEvent` | if `reason.isCancellable()` / no | before / after a pose ends |
 | `PrePlayerSitEvent` / `PlayerSitEvent` | yes / no | before / after a player sits on a player |
 | `PrePlayerGetOffEvent` / `PlayerGetOffEvent` | if `reason.isCancellable()` / no | before / after stack links of a player are removed (one pair per stop) |
 | `PreCrawlEvent` / `CrawlEvent` | yes / no | before / after a crawl starts |
@@ -110,11 +117,14 @@ Entities created by the plugin are non-persistent `Interaction` entities with th
 
 ## Conventions and constraints
 
+- Poses are seats. Sit and pose share one map per entity, so they exclude each other and `SWITCH` works the same; the block occupancy sets are separate (`SitManager.isOccupied(block, pose)`). A piston ends a pose instead of moving it.
+- A pose hides the real player and shows a twin: the real player is made invisible and `hideEntity` hides it from every viewer except itself (equipment for the player itself is emptied every tick). The twin is a packet-only player entity with a random UUID, listed nowhere in the tab list. Lying poses need a fake white bed block at the world's minimum height in the seat column (`sendBlockChange`), sent before the twin; the client reads the bed facing to orient the sleeper. `LEGS_UP` additionally seats the twin on a packet-only marker entity. All metadata indices live at the top of `PacketTwin` and are valid for 1.21.11 only (the avatar rework of 1.21.9 moved skin parts to 16).
 - Seats on blocks are marker armor stands: the rider attaches at the stand's position and the body follows the stand's yaw (an `Interaction` entity did not turn the rider). Spacers between stacked players are `Interaction` entities; a rider attaches at the top of their hitbox minus the vanilla vehicle attachment of the player (0.6 blocks). Seat height is controlled by `SeatGeometry.ALIGN_BLOCKS`, spacer height by `SeatFactory.SPACER_BOX_HEIGHT_BLOCKS`.
 - `OperationGuard` is mandatory around every mount, dismount and teleport the plugin performs. Without it `SitListener` and `SessionListener` would treat the plugin's own operations as foreign and stop the seat.
 - Every cancellable `EntityDismountEvent` on a seat or spacer is cancelled and handled by the plugin, so the teleport to the stand-up position never runs inside a vanilla dismount. A dismount by a sneaking player is `GET_UP` (ignored if `get-up.on-sneak` is false); any other dismount (`/ride`, another plugin) is `PLUGIN`. `isCancellable()` is not used to tell sneaking from forced dismounts.
 - Block changes under a seat are caught twice: cancellable events veto the change if a listener refuses the stop; `SitManager` also compares `BlockData` with the creation snapshot every 10 ticks, which covers placement and physics. Pistons relocate seats and suppress validation for 6 ticks.
-- The crawl barrier exists only on the client (`sendBlockChange`). Its bottom must lie between the swimming hitbox top (0.6 x scale) and the crouching hitbox top (1.5 x scale) above the feet, otherwise the client collides with it or is free to stand up. Only passable blocks are replaced. A barrier is a full block, so its bottom is always an integer: for scales below about 1.1, and under partial ceilings such as an upper-half trapdoor, no integer height fits and the player is not forced to crawl. A fractional collider (client-side shulker) is needed for those cases.
+- The crawl ceiling exists only on the client. With PacketEvents it is a closed shulker that can sit at any height (`ShulkerCeiling`): its bottom is placed 0.03 x scale below the crouching hitbox top, so it fits under partial ceilings such as an upper-half trapdoor and at any scale. Without PacketEvents it is a barrier block (`BarrierCeiling`).
+- The barrier version: Its bottom must lie between the swimming hitbox top (0.6 x scale) and the crouching hitbox top (1.5 x scale) above the feet, otherwise the client collides with it or is free to stand up. Only passable blocks are replaced. A barrier is a full block, so its bottom is always an integer: for scales below about 1.1, and under partial ceilings such as an upper-half trapdoor, no integer height fits and the player is not forced to crawl. A fractional collider (client-side shulker) is needed for those cases.
 - `EntityToggleSwimEvent` also fires for the plugin's own `setSwimming(true)`; the listener cancels only events that turn swimming off, otherwise the server never learns the player crawls and rubber-bands them in low gaps.
 - Pulled blocks of a sticky piston are moved towards the piston; the direction is derived from block positions because the piston block is already `moving_piston` when the retract event fires.
 - Messages are in `Lang` (RU and EN tables in code), so there are no language files and admins cannot edit or silence individual messages.
@@ -123,13 +133,16 @@ Entities created by the plugin are non-persistent `Interaction` entities with th
 
 Checks that need a running server:
 
-1. Verified: a seated player's hips sit on the block surface (`SeatGeometry.ALIGN_BLOCKS`; recheck after the switch to armor stands).
-2. Rider follows the seat yaw (armor stand): rotating seat and stair seats.
-3. Verified: stacks of players work.
-4. Sit, then run `/ride @s dismount`: the player stands on top of the block. With `get-up.on-sneak: false` sneaking must not get the player up, while `/ride @s dismount` still must.
-5. Crawl at scale 1 on flat ground and into a 1-block gap, no rubber-banding. Known gaps: scale 0.5, and an upper-half trapdoor over an 1.8-block opening (see Conventions).
-6. Verified: `EntityMountEvent` and `EntityDismountEvent` are in `org.bukkit.event.entity`.
-7. Piston push and pull (including sticky retract) carry the seat.
+1. Seat height (`SeatGeometry.ALIGN_BLOCKS`) and the rider following the seat yaw: verified for armor stands.
+2. Pose heights, measured on the floor, a full block, a carpet and a trapdoor, at scale 0.5, 1 and 2: `LAY` and `BELLYFLOP` back or chest on the floor, `LEGS_UP` back on the floor (the marker vehicle is placed `0.6 x scale` above the twin; adjust `VEHICLE_ATTACHMENT_BLOCKS` in `PacketTwin` if the scale 2 case is off), `SPIN` standing on the floor.
+3. Lying orientation: the head is behind and the feet point where the player looked when the pose started. If reversed, swap `direction.getOppositeFace()` in `PacketTwin`.
+4. Head turning (`LAY`, `LEGS_UP` within 45 degrees; `BELLYFLOP` follows the player), equipment, skin layers, main hand, glowing and invisibility changes during a pose.
+5. The nick: other players must see exactly one nick above the twin. The posing player may see a second nick above their own twin.
+6. Leaving the pose restores the real block where the fake bed was, equipment, visibility, glowing and the night-skip flag; nothing hangs in the air on other clients.
+7. Crawl with the shulker ceiling: scale 0.5, scale 2, a 1.8-block gap with an upper-half trapdoor, and walking out of the gap.
+8. Sit then `/ride @s dismount`: the player stands on top of the block. With `get-up.on-sneak: false` sneaking must not get the player up, while `/ride @s dismount` still must.
+9. Piston push and pull (including sticky retract and chains of blocks) carry a seat; a pose ends.
+10. Without PacketEvents: poses report that they are unavailable, sitting and PlayerSit work, crawling uses barriers, the plugin enables without errors.
 
 ## License
 

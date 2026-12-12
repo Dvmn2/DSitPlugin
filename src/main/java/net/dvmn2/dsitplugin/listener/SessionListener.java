@@ -103,7 +103,7 @@ public final class SessionListener implements Listener {
     public void onCommand(PlayerCommandPreprocessEvent event) {
         Player player = event.getPlayer();
         if (player.hasPermission(Permissions.BYPASS_COMMAND)
-                || !(sit.isSitting(player.getUniqueId()) || playerSit.isInStack(player.getUniqueId()))) {
+                || !(sit.hasSeat(player.getUniqueId()) || playerSit.isInStack(player.getUniqueId()))) {
             return;
         }
         if (settings.get().commandBlacklist().contains(commandName(event.getMessage()))) {
