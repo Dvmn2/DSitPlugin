@@ -73,6 +73,8 @@ settings:
     # Maximum time between the two sneaks, milliseconds.
     double-sneak-window-ms: 400
     default-enabled: true
+    # Diagnostics: show the client-side ceiling shulker instead of hiding it (turn on hitboxes with F3+B).
+    debug-show-ceiling: false
 
   pose:
     # Allow clicking, hitting and shooting while in a pose.

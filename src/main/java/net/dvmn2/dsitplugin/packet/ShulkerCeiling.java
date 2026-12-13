@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Supplier;
 
 import com.github.retrooper.packetevents.protocol.entity.data.EntityData;
 import com.github.retrooper.packetevents.protocol.entity.data.EntityDataTypes;
@@ -16,6 +17,7 @@ import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerEn
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerSpawnEntity;
 import io.github.retrooper.packetevents.util.SpigotReflectionUtil;
 import net.dvmn2.dsitplugin.CeilingRenderer;
+import net.dvmn2.dsitplugin.DSitSettings;
 import net.dvmn2.dsitplugin.util.CrawlGeometry;
 import org.bukkit.Location;
 import org.bukkit.entity.Player;
@@ -32,17 +34,19 @@ public final class ShulkerCeiling implements CeilingRenderer {
     private static final int META_NO_GRAVITY = 5;
     private static final byte FLAG_INVISIBLE = 0x20;
     /** The shulker bottom is this far below the crouching hitbox top at scale 1, blocks. */
-    private static final double MARGIN_BELOW_CROUCH_BLOCKS = 0.03;
+    private static final double MARGIN_BELOW_CROUCH_BLOCKS = 0.1;
     private static final double MOVE_EPSILON_BLOCKS = 1.0E-3;
 
+    private final Supplier<DSitSettings> settings;
     private final Map<UUID, Ghost> ghosts = new HashMap<>();
 
-    private ShulkerCeiling() {
+    private ShulkerCeiling(Supplier<DSitSettings> settings) {
+        this.settings = settings;
     }
 
     /** Creates the renderer. */
-    public static CeilingRenderer create() {
-        return new ShulkerCeiling();
+    public static CeilingRenderer create(Supplier<DSitSettings> settings) {
+        return new ShulkerCeiling(settings);
     }
 
     @Override
@@ -78,9 +82,13 @@ public final class ShulkerCeiling implements CeilingRenderer {
         Packets.send(player, new WrapperPlayServerSpawnEntity(ghost.id, Optional.of(UUID.randomUUID()),
                 EntityTypes.SHULKER, new Vector3d(x, y, z), 0.0f, 0.0f, 0.0f, 0, Optional.of(new Vector3d(0, 0, 0))));
         Packets.send(player, new WrapperPlayServerEntityMetadata(ghost.id, List.of(
-                new EntityData<>(META_FLAGS, EntityDataTypes.BYTE, FLAG_INVISIBLE),
+                new EntityData<>(META_FLAGS, EntityDataTypes.BYTE, flagsOf(settings.get().crawl().debugShowCeiling())),
                 new EntityData<>(META_SILENT, EntityDataTypes.BOOLEAN, true),
                 new EntityData<>(META_NO_GRAVITY, EntityDataTypes.BOOLEAN, true))));
+    }
+
+    private static byte flagsOf(boolean visible) {
+        return visible ? 0 : FLAG_INVISIBLE;
     }
 
     /** Last position sent to the client. */

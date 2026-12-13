@@ -108,6 +108,7 @@ final class PacketTwin implements Twin {
     private final double vehicleY;
     private final float bodyYaw;
     private final float vehicleYaw;
+    private final float headReferenceYaw;
     private final double radiusSquared;
     private final int twinId = SpigotReflectionUtil.generateEntityId();
     private final UUID twinUuid = UUID.randomUUID();
@@ -139,6 +140,8 @@ final class PacketTwin implements Twin {
         this.vehicleY = twinY;
         this.bodyYaw = type == PoseType.SPIN ? 0.0f : Angles.yawOf(direction);
         this.vehicleYaw = vehicleYawOf(direction);
+        // A rider's head is measured from the vehicle's yaw, not from the bed axis.
+        this.headReferenceYaw = type == PoseType.LEGS_UP ? vehicleYaw : bodyYaw;
         double radius = world.getSimulationDistance() * CHUNK_BLOCKS;
         this.radiusSquared = radius * radius;
         this.bedLocation = new Location(world, Math.floor(spec.x()), world.getMinHeight(), Math.floor(spec.z()));
@@ -253,8 +256,8 @@ final class PacketTwin implements Twin {
                     new EntityData<>(META_FLAGS, EntityDataTypes.BYTE, FLAG_INVISIBLE),
                     new EntityData<>(META_ARMOR_STAND_FLAGS, EntityDataTypes.BYTE, ARMOR_STAND_MARKER))));
         }
-        Packets.send(viewer, spawnPacket(twinId, twinUuid, EntityTypes.PLAYER, twinY, initialPitch(), bodyYaw,
-                bodyYaw));
+        Packets.send(viewer, spawnPacket(twinId, twinUuid, EntityTypes.PLAYER, twinY, initialPitch(),
+                headReferenceYaw, headReferenceYaw));
         Packets.send(viewer, new WrapperPlayServerEntityMetadata(twinId, initialMetadata()));
         Packets.send(viewer, new WrapperPlayServerUpdateAttributes(twinId, List.of(
                 new WrapperPlayServerUpdateAttributes.Property(Attributes.SCALE, scale, new ArrayList<>()))));
@@ -397,9 +400,9 @@ final class PacketTwin implements Twin {
             bodyForPacket = look.getYaw();
         } else {
             float relative = Angles.wrapDegrees(look.getYaw() - bodyYaw);
-            head = bodyYaw + Math.max(-HEAD_LIMIT_DEGREES, Math.min(HEAD_LIMIT_DEGREES, relative));
+            head = headReferenceYaw + Math.max(-HEAD_LIMIT_DEGREES, Math.min(HEAD_LIMIT_DEGREES, relative));
             pitch = look.getPitch();
-            bodyForPacket = bodyYaw;
+            bodyForPacket = headReferenceYaw;
         }
         int headStep = Math.round(head * STEPS_PER_TURN / DEGREES_PER_TURN);
         int pitchStep = Math.round(pitch * STEPS_PER_TURN / DEGREES_PER_TURN);
@@ -460,7 +463,7 @@ final class PacketTwin implements Twin {
                             false));
                 }
                 Packets.send(viewer, new WrapperPlayServerEntityTeleport(twinId,
-                        new Vector3d(seatLocation.getX(), twinY, seatLocation.getZ()), bodyYaw,
+                        new Vector3d(seatLocation.getX(), twinY, seatLocation.getZ()), headReferenceYaw,
                         player.getLocation().getPitch(), false));
             }
         }

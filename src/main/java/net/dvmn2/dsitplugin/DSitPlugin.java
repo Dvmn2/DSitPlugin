@@ -51,7 +51,7 @@ public final class DSitPlugin extends JavaPlugin {
             getLogger().warning("PacketEvents is not installed: poses are unavailable and crawling uses barrier blocks");
         }
         TwinFactory twins = packetEvents ? PacketTwinFactory.of(this) : null;
-        CeilingRenderer ceiling = packetEvents ? ShulkerCeiling.create() : new BarrierCeiling();
+        CeilingRenderer ceiling = packetEvents ? ShulkerCeiling.create(this::settings) : new BarrierCeiling();
         poseEffects = new PoseEffects(this, this::settings, twins);
         crawl = new CrawlManager(this, this::settings, toggles, worldRules, ceiling);
         sit = new SitManager(this, this::settings, keys, factory, guard, toggles, rules, poseEffects,

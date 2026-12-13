@@ -55,7 +55,8 @@ public record DSitSettings(
 
     /** Crawling. */
     public record Crawl(boolean getUpOnSneak, boolean corridor, boolean doubleSneak,
-                        int doubleSneakPitchDegrees, int doubleSneakWindowMs, boolean defaultEnabled) {
+                        int doubleSneakPitchDegrees, int doubleSneakWindowMs, boolean defaultEnabled,
+                        boolean debugShowCeiling) {
     }
 
     /** Poses. */
@@ -137,7 +138,8 @@ public record DSitSettings(
                 readInt(config, p + "double-sneak-pitch-degrees", DEFAULT_DOUBLE_SNEAK_PITCH_DEGREES, 0, 90, log),
                 readInt(config, p + "double-sneak-window-ms", DEFAULT_DOUBLE_SNEAK_WINDOW_MS, 50,
                         MAX_DOUBLE_SNEAK_WINDOW_MS, log),
-                config.getBoolean(p + "default-enabled", true));
+                config.getBoolean(p + "default-enabled", true),
+                config.getBoolean(p + "debug-show-ceiling", false));
     }
 
     private static Pose parsePose(ConfigurationSection config) {

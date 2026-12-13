@@ -105,6 +105,7 @@ File: `plugins/DSitPlugin/config.yml`. Reload with `/dsit reload`; active seats,
 | `settings.crawl.double-sneak-pitch-degrees` | int | `75` | `0..90` | Minimum look-down angle |
 | `settings.crawl.double-sneak-window-ms` | int | `400` | `50..5000` | Maximum time between the two sneaks, milliseconds |
 | `settings.crawl.default-enabled` | boolean | `true` | | Default of the personal switch |
+| `settings.crawl.debug-show-ceiling` | boolean | `false` | | Diagnostics: show the invisible ceiling shulker (use F3+B) |
 | `settings.pose.allow-interaction` | boolean | `false` | | Allow clicking, hitting and shooting in a pose |
 | `settings.pose.reset-rest` | boolean | `true` | | Reset the time since last rest when lying down |
 | `settings.pose.snoring-sounds` | boolean | `false` | | Snoring while lying |
