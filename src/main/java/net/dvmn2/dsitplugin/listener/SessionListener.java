@@ -1,9 +1,5 @@
 package net.dvmn2.dsitplugin.listener;
 
-import java.util.List;
-import java.util.Locale;
-import java.util.function.Supplier;
-
 import net.dvmn2.dsitplugin.CrawlManager;
 import net.dvmn2.dsitplugin.DSitSettings;
 import net.dvmn2.dsitplugin.Lang;
@@ -27,6 +23,10 @@ import org.bukkit.event.player.PlayerGameModeChangeEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.event.player.PlayerTeleportEvent;
 import org.bukkit.event.world.EntitiesLoadEvent;
+
+import java.util.List;
+import java.util.Locale;
+import java.util.function.Supplier;
 
 /** Events that end every seat, stack link or crawl of a player: quit, death, damage, teleport, game mode, commands. */
 public final class SessionListener implements Listener {

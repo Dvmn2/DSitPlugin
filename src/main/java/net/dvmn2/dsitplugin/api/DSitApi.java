@@ -1,12 +1,12 @@
 package net.dvmn2.dsitplugin.api;
 
-import java.util.List;
-import java.util.UUID;
-
 import org.bukkit.block.Block;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
 import org.jetbrains.annotations.Nullable;
+
+import java.util.List;
+import java.util.UUID;
 
 /**
  * API for other plugins. Obtain with:

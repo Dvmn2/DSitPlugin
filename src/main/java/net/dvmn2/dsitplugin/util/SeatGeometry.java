@@ -23,7 +23,8 @@ public final class SeatGeometry {
 
     private static final double STAIR_OFFSET_BLOCKS = 0.123;
     private static final double STAIR_DROP_BLOCKS = 0.5;
-    private static final double BLOCK_CENTER = 0.5;
+    /** Offset of the centre of a block from its corner, blocks. */
+    public static final double BLOCK_CENTER = 0.5;
 
     private SeatGeometry() {
     }
@@ -73,11 +74,6 @@ public final class SeatGeometry {
         Location attach = new Location(block.getWorld(), x, baseY + bonus + ALIGN_BLOCKS, z, seatYaw, 0.0f);
         attach.add(options.offsetX(), options.offsetY(), options.offsetZ());
         return new Placement(attach, stand, rotating);
-    }
-
-    /** Returns true if the block is a stair with the open side down, which uses the stair geometry. */
-    public static boolean isLowerStair(BlockData data) {
-        return data instanceof Stairs stairs && stairs.getHalf() == Bisected.Half.BOTTOM;
     }
 
     /** Returns true for blocks a player may sit on when only the lower part is allowed. */

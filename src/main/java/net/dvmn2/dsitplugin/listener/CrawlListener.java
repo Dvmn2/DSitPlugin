@@ -1,7 +1,5 @@
 package net.dvmn2.dsitplugin.listener;
 
-import java.util.function.Supplier;
-
 import net.dvmn2.dsitplugin.CrawlManager;
 import net.dvmn2.dsitplugin.DSitSettings;
 import net.dvmn2.dsitplugin.api.StopReason;
@@ -13,6 +11,8 @@ import org.bukkit.event.Listener;
 import org.bukkit.event.entity.EntityToggleSwimEvent;
 import org.bukkit.event.player.PlayerMoveEvent;
 import org.bukkit.event.player.PlayerToggleSneakEvent;
+
+import java.util.function.Supplier;
 
 /** Sneaking, movement and swimming-state events of crawling players. */
 public final class CrawlListener implements Listener {

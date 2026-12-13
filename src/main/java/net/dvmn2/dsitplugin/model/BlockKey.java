@@ -1,8 +1,8 @@
 package net.dvmn2.dsitplugin.model;
 
-import java.util.UUID;
-
 import org.bukkit.block.Block;
+
+import java.util.UUID;
 
 /**
  * Position of a block, usable as a map key without holding the world.

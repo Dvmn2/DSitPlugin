@@ -1,13 +1,5 @@
 package net.dvmn2.dsitplugin;
 
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.Map;
-import java.util.Set;
-import java.util.UUID;
-import java.util.function.Supplier;
-
 import net.dvmn2.dsitplugin.api.PlayerSitResult;
 import net.dvmn2.dsitplugin.api.StopReason;
 import net.dvmn2.dsitplugin.api.event.PlayerGetOffEvent;
@@ -15,8 +7,8 @@ import net.dvmn2.dsitplugin.api.event.PlayerSitEvent;
 import net.dvmn2.dsitplugin.api.event.PrePlayerGetOffEvent;
 import net.dvmn2.dsitplugin.api.event.PrePlayerSitEvent;
 import net.dvmn2.dsitplugin.model.PlayerLink;
-import org.bukkit.Bukkit;
 import org.bukkit.Location;
+import org.bukkit.World;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Interaction;
 import org.bukkit.entity.Player;
@@ -24,6 +16,14 @@ import org.bukkit.event.player.PlayerTeleportEvent;
 import org.bukkit.plugin.Plugin;
 import org.bukkit.scheduler.BukkitTask;
 import org.jetbrains.annotations.Nullable;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.function.Supplier;
 
 /** Owns the stacks of players sitting on each other. Main thread only. */
 public final class PlayerSitManager {
@@ -40,8 +40,9 @@ public final class PlayerSitManager {
     private final SitManager sit;
     private final Map<UUID, PlayerLink> aboveByLower = new HashMap<>();
     private final Map<UUID, PlayerLink> belowByUpper = new HashMap<>();
+    private final Set<UUID> spacerIds = new HashSet<>();
     private final Set<UUID> protectedPlayers = new HashSet<>();
-    private BukkitTask task;
+    private @Nullable BukkitTask task;
 
     public PlayerSitManager(Plugin plugin, Supplier<DSitSettings> settings, PluginKeys keys, SeatFactory factory,
                             OperationGuard guard, SitManager sit) {
@@ -89,12 +90,7 @@ public final class PlayerSitManager {
 
     /** Returns true if the entity is a spacer of an active link. */
     public boolean isTrackedSpacer(UUID entityId) {
-        for (PlayerLink link : aboveByLower.values()) {
-            if (link.spacer().equals(entityId)) {
-                return true;
-            }
-        }
-        return false;
+        return spacerIds.contains(entityId);
     }
 
     /** Returns true for a short period after the player got up, during which sneaking must not eject riders. */
@@ -108,7 +104,7 @@ public final class PlayerSitManager {
         for (int i = 0; i < MAX_CHAIN_LENGTH; i++) {
             PlayerLink link = aboveByLower.get(current);
             if (link == null) {
-                return Bukkit.getEntity(current) instanceof Player player ? player : null;
+                return plugin.getServer().getEntity(current) instanceof Player player ? player : null;
             }
             current = link.upper();
         }
@@ -153,7 +149,9 @@ public final class PlayerSitManager {
         if (pre.isCancelled()) {
             return PlayerSitResult.CANCELLED;
         }
-        if (!sit.stopFor(rider, StopReason.SWITCH, false) || !getOff(rider, StopReason.SWITCH)) {
+        // A rider is either in a stack or on a block seat, never both (SitListener and PlayerSitListener keep the
+        // two exclusive), so at most one of these two stops does any work and a veto cannot leave a half-done switch.
+        if (!getOff(rider, StopReason.SWITCH) || !sit.stopFor(rider, StopReason.SWITCH, false)) {
             return PlayerSitResult.CANCELLED;
         }
         Interaction spacer = factory.spawnSpacer(top.getLocation());
@@ -167,6 +165,7 @@ public final class PlayerSitManager {
         PlayerLink link = new PlayerLink(top.getUniqueId(), rider.getUniqueId(), spacer.getUniqueId());
         aboveByLower.put(link.lower(), link);
         belowByUpper.put(link.upper(), link);
+        spacerIds.add(link.spacer());
         if (settings.get().showHints()) {
             rider.sendActionBar(Lang.get(Lang.Key.HINT_GET_UP, rider));
         }
@@ -252,6 +251,13 @@ public final class PlayerSitManager {
         return true;
     }
 
+    /** Removes the entity if it was created by the plugin as a spacer and no link owns it. */
+    public void removeIfOrphan(Entity entity) {
+        if (keys.roleOf(entity) == PluginKeys.Role.SPACER && !isTrackedSpacer(entity.getUniqueId())) {
+            entity.remove();
+        }
+    }
+
     private int countChain(Map<UUID, PlayerLink> links, UUID start, boolean downwards) {
         int count = 0;
         UUID current = start;
@@ -281,9 +287,10 @@ public final class PlayerSitManager {
     private void removeLink(PlayerLink link) {
         aboveByLower.remove(link.lower());
         belowByUpper.remove(link.upper());
-        Entity spacer = Bukkit.getEntity(link.spacer());
+        spacerIds.remove(link.spacer());
+        Entity spacer = plugin.getServer().getEntity(link.spacer());
         if (spacer != null) {
-            Entity rider = Bukkit.getEntity(link.upper());
+            Entity rider = plugin.getServer().getEntity(link.upper());
             if (rider != null) {
                 guard.run(rider, spacer::remove);
             } else {
@@ -299,9 +306,9 @@ public final class PlayerSitManager {
 
     private void validate() {
         for (PlayerLink link : new ArrayList<>(aboveByLower.values())) {
-            Entity spacer = Bukkit.getEntity(link.spacer());
-            Entity lower = Bukkit.getEntity(link.lower());
-            Entity upper = Bukkit.getEntity(link.upper());
+            Entity spacer = plugin.getServer().getEntity(link.spacer());
+            Entity lower = plugin.getServer().getEntity(link.lower());
+            Entity upper = plugin.getServer().getEntity(link.upper());
             boolean healthy = spacer != null && spacer.isValid() && lower != null && lower.isValid()
                     && upper != null && upper.isValid() && upper.getVehicle() != null
                     && upper.getVehicle().getUniqueId().equals(link.spacer());
@@ -312,17 +319,10 @@ public final class PlayerSitManager {
     }
 
     private void cleanupOrphans() {
-        for (var world : Bukkit.getWorlds()) {
+        for (World world : plugin.getServer().getWorlds()) {
             for (Interaction entity : world.getEntitiesByClass(Interaction.class)) {
                 removeIfOrphan(entity);
             }
-        }
-    }
-
-    /** Removes the entity if it was created by the plugin as a spacer and no link owns it. */
-    public void removeIfOrphan(Entity entity) {
-        if (keys.roleOf(entity) == PluginKeys.Role.SPACER && !isTrackedSpacer(entity.getUniqueId())) {
-            entity.remove();
         }
     }
 }

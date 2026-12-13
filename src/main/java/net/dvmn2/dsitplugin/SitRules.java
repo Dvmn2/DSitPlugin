@@ -1,7 +1,5 @@
 package net.dvmn2.dsitplugin;
 
-import java.util.function.Supplier;
-
 import net.dvmn2.dsitplugin.util.SeatGeometry;
 import org.bukkit.FluidCollisionMode;
 import org.bukkit.Location;
@@ -14,13 +12,14 @@ import org.bukkit.entity.Player;
 import org.bukkit.util.BoundingBox;
 import org.bukkit.util.RayTraceResult;
 
+import java.util.function.Supplier;
+
 /** Checks that decide whether a block or a location is acceptable for a seat. Main thread only. */
 public final class SitRules {
 
     private static final double FOOT_PROBE_BLOCKS = 0.0625;
     private static final double MAX_SUPPORT_HEIGHT_BLOCKS = 1.25;
     private static final double DEFAULT_REACH_BLOCKS = 5.0;
-    private static final double BLOCK_CENTRE = 0.5;
 
     private final Supplier<DSitSettings> settings;
     private final WorldRules worldRules;
@@ -86,13 +85,14 @@ public final class SitRules {
         if (maxBlocks <= 0.0) {
             return true;
         }
-        Location centre = block.getLocation().add(BLOCK_CENTRE, BLOCK_CENTRE, BLOCK_CENTRE);
+        double middle = SeatGeometry.BLOCK_CENTER;
+        Location centre = block.getLocation().add(middle, middle, middle);
         return player.getWorld().equals(centre.getWorld())
                 && player.getLocation().distanceSquared(centre) <= maxBlocks * maxBlocks;
     }
 
     /** Returns true if the player really looks at the top face of the block within reach. */
-    public boolean confirmsTopFaceHit(Player player, Block block) {
+    public boolean isLookingAtTopFace(Player player, Block block) {
         AttributeInstance reach = player.getAttribute(Attribute.BLOCK_INTERACTION_RANGE);
         double range = reach == null ? DEFAULT_REACH_BLOCKS : reach.getValue();
         RayTraceResult hit = player.getWorld().rayTraceBlocks(player.getEyeLocation(),

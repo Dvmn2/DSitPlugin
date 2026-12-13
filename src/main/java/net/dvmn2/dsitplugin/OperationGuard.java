@@ -1,11 +1,11 @@
 package net.dvmn2.dsitplugin;
 
+import org.bukkit.entity.Entity;
+
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
 import java.util.function.BooleanSupplier;
-
-import org.bukkit.entity.Entity;
 
 /**
  * Tracks entities that the plugin itself is mounting, dismounting or teleporting, so that listeners

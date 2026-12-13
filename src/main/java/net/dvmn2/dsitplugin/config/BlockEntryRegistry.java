@@ -1,5 +1,12 @@
 package net.dvmn2.dsitplugin.config;
 
+import org.bukkit.Bukkit;
+import org.bukkit.Material;
+import org.bukkit.NamespacedKey;
+import org.bukkit.Tag;
+import org.bukkit.block.data.BlockData;
+import org.jetbrains.annotations.Nullable;
+
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.HashMap;
@@ -7,12 +14,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.logging.Logger;
-
-import org.bukkit.Bukkit;
-import org.bukkit.Material;
-import org.bukkit.NamespacedKey;
-import org.bukkit.Tag;
-import org.bukkit.block.data.BlockData;
 
 /**
  * Immutable index of block entries parsed from a config list.
@@ -22,11 +23,12 @@ import org.bukkit.block.data.BlockData;
  * name  := material | "namespace:material" | "#tag" | "#namespace:tag"
  * </pre>
  * An entry without a state matches every state of the material; an entry with a state matches blocks whose listed
- * properties are equal. The bonus is a seat height addition in blocks. Lookups are main-thread only.
+ * properties are equal. The bonus is a seat height addition in blocks, -2.0..2.0. Lookups are main-thread only.
  */
 public final class BlockEntryRegistry {
 
-    private static final BlockEntryRegistry EMPTY = new BlockEntryRegistry(Map.of(), Map.of());
+    /** Largest absolute seat height bonus accepted in a config entry, blocks. */
+    public static final double MAX_BONUS_BLOCKS = 2.0;
 
     private final Map<Material, Double> byMaterial;
     private final Map<Material, List<StateEntry>> byState;
@@ -34,11 +36,6 @@ public final class BlockEntryRegistry {
     private BlockEntryRegistry(Map<Material, Double> byMaterial, Map<Material, List<StateEntry>> byState) {
         this.byMaterial = byMaterial;
         this.byState = byState;
-    }
-
-    /** Returns a registry that matches nothing. */
-    public static BlockEntryRegistry empty() {
-        return EMPTY;
     }
 
     /**
@@ -136,9 +133,9 @@ public final class BlockEntryRegistry {
     private record StateEntry(BlockData pattern, double bonus) {
     }
 
-    private record Parsed(String name, String state, double bonus) {
+    private record Parsed(String name, @Nullable String state, double bonus) {
 
-        static Parsed of(String raw, String path, Logger log) {
+        static @Nullable Parsed of(String raw, String path, Logger log) {
             String text = raw;
             String state = null;
             int open = text.indexOf('[');
@@ -160,8 +157,9 @@ public final class BlockEntryRegistry {
                     log.warning(path + ": bonus of '" + raw + "' is not a number; skipping");
                     return null;
                 }
-                if (!Double.isFinite(bonus)) {
-                    log.warning(path + ": bonus of '" + raw + "' is not finite; skipping");
+                if (!Double.isFinite(bonus) || Math.abs(bonus) > MAX_BONUS_BLOCKS) {
+                    log.warning(path + ": bonus of '" + raw + "' must be within -" + MAX_BONUS_BLOCKS + ".."
+                            + MAX_BONUS_BLOCKS + "; skipping");
                     return null;
                 }
                 text = text.substring(0, semicolon);

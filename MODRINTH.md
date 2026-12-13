@@ -31,9 +31,9 @@ Paper plugin that lets players sit on stairs, slabs and carpets, sit on each oth
 |---|---|---|
 | `/dsit`, `/sit` | `dsit.sit` | Sit down on the block under you, or get up |
 | `/dsit toggle [on\|off]` | `dsit.sit.toggle` | Switch sitting on blocks for yourself |
-| `/dsit toggle <targets> [on\|off]` | `dsit.admin` | Same, for other players |
+| `/dsit toggle <targets> [on\|off]` | `dsit.toggle.others` | Same, for other players |
 | `/dsit playertoggle [on\|off]` | `dsit.playersit.toggle` | Switch sitting on players for yourself |
-| `/dsit playertoggle <targets> [on\|off]` | `dsit.admin` | Same, for other players |
+| `/dsit playertoggle <targets> [on\|off]` | `dsit.toggle.others` | Same, for other players |
 | `/dsit reload` | `dsit.reload` | Reload `config.yml` |
 | `/dlay`, `/lay`, `/layback` | `dsit.lay` | Lie down, or get up |
 | `/dlegsup`, `/legsup` | `dsit.legsup` | Lie with the legs raised, or get up |
@@ -41,7 +41,7 @@ Paper plugin that lets players sit on stairs, slabs and carpets, sit on each oth
 | `/dspin`, `/spin` | `dsit.spin` | Spin, or get up |
 | `/dcrawl`, `/crawl` | `dsit.crawl` | Start or stop crawling |
 | `/dcrawl toggle [on\|off]` | `dsit.crawl.toggle` | Switch automatic crawling for yourself |
-| `/dcrawl toggle <targets> [on\|off]` | `dsit.admin` | Same, for other players |
+| `/dcrawl toggle <targets> [on\|off]` | `dsit.toggle.others` | Same, for other players |
 
 Without `on` or `off` the switch is inverted.
 
@@ -67,7 +67,8 @@ Without `on` or `off` the switch is inverted.
 | `dsit.bypass.world` | nobody | Ignore the world blacklist and whitelist |
 | `dsit.bypass` | nobody | Both bypass permissions |
 | `dsit.reload` | op | Use `/dsit reload` |
-| `dsit.admin` | op | `dsit.reload`, `dsit.kick.sit`, `dsit.kick.pose` and targeted toggles; does not include bypass |
+| `dsit.toggle.others` | op | Switch the personal toggles of other players |
+| `dsit.admin` | op | `dsit.reload`, `dsit.toggle.others`, `dsit.kick.sit`, `dsit.kick.pose`; does not include bypass |
 
 ## Configuration
 
@@ -117,7 +118,7 @@ File: `plugins/DSitPlugin/config.yml`. Reload with `/dsit reload`; active seats,
 | `settings.material-blacklist` | list | empty | | Blocks that can never be sat on |
 | `settings.command-blacklist` | list | `skin`, `nick` | | Commands refused while sitting |
 
-Block entries accept `block`, `namespace:block`, `#tag` and `#namespace:tag`, with an optional seat height bonus and block state:
+Block entries accept `block`, `namespace:block`, `#tag` and `#namespace:tag`, with an optional seat height bonus (-2.0 to 2.0 blocks) and block state:
 
 ```yaml
 settings:
@@ -140,7 +141,7 @@ Placeholders (PlaceholderAPI): `%dsit_sitting%`, `%dsit_posing%`, `%dsit_pose%` 
 | `plugins/DSitPlugin/config.yml` | Configuration |
 | `plugins/DSitPlugin/toggles.yml` | Players whose personal switches differ from the configured defaults |
 
-Back up by copying the folder. To reset personal switches, stop the server and delete `toggles.yml`. If you change a `default-enabled` value, players listed in `toggles.yml` get the opposite of the new default.
+If `toggles.yml` cannot be read, it is renamed to `toggles.yml.corrupt` and the plugin starts without stored switches. Back up by copying the folder. To reset personal switches, stop the server and delete `toggles.yml`. If you change a `default-enabled` value, players listed in `toggles.yml` get the opposite of the new default.
 
 ## Companion mod
 

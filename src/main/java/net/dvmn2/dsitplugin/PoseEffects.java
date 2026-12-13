@@ -1,10 +1,5 @@
 package net.dvmn2.dsitplugin;
 
-import java.util.EnumMap;
-import java.util.Map;
-import java.util.function.Supplier;
-import java.util.logging.Level;
-
 import net.dvmn2.dsitplugin.api.PoseType;
 import net.dvmn2.dsitplugin.model.PoseState;
 import net.dvmn2.dsitplugin.model.SitSeat;
@@ -25,6 +20,12 @@ import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.Collections;
+import java.util.EnumMap;
+import java.util.Map;
+import java.util.function.Supplier;
+import java.util.logging.Level;
+
 /**
  * Everything a pose does besides seating: hides the real player, shows the twin, applies the side effects
  * (rest reset, night skipping, snoring, nausea) and undoes them. Main thread only.
@@ -39,10 +40,14 @@ public final class PoseEffects {
     private static final float SNORE_PITCH = 0.5f;
     private static final int NAUSEA_DURATION_TICKS = 120;
     private static final int NAUSEA_AMPLIFIER = 2;
+    private static final EquipmentSlot[] VISIBLE_SLOTS = {EquipmentSlot.HAND, EquipmentSlot.OFF_HAND,
+            EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET};
+    private static final Map<EquipmentSlot, ItemStack> EMPTY_EQUIPMENT = createEmptyEquipment();
 
     private final Plugin plugin;
     private final Supplier<DSitSettings> settings;
     private final @Nullable TwinFactory factory;
+    private boolean failureLogged;
 
     public PoseEffects(Plugin plugin, Supplier<DSitSettings> settings, @Nullable TwinFactory factory) {
         this.plugin = plugin;
@@ -73,7 +78,7 @@ public final class PoseEffects {
         try {
             twin = factory.create(spec);
         } catch (RuntimeException ex) {
-            plugin.getLogger().log(Level.SEVERE, "Could not create the pose twin; is PacketEvents compatible?", ex);
+            logFailure("Could not create the pose twin; is PacketEvents compatible?", ex);
             return false;
         }
         boolean lying = type == PoseType.LAY || type == PoseType.LEGS_UP;
@@ -95,36 +100,50 @@ public final class PoseEffects {
         return true;
     }
 
-    /** Runs the per-tick work of a pose. */
-    public void tick(SitSeat seat, long tick) {
-        PoseState state = seat.poseState();
+    /**
+     * Runs the per-tick work of a pose.
+     *
+     * @return false if the twin failed and the pose must be ended
+     */
+    public boolean tick(SitSeat seat, long tick) {
+        PoseState state = seat.getPoseState();
         if (state == null || !(seat.getEntity() instanceof Player player)) {
-            return;
+            return true;
         }
         if (!player.isInvisible()) {
             player.setInvisible(true);
         }
-        player.sendEquipmentChange(player, emptyEquipment());
-        state.twin().tick(tick);
+        try {
+            player.sendEquipmentChange(player, EMPTY_EQUIPMENT);
+            state.getTwin().tick(tick);
+        } catch (RuntimeException ex) {
+            logFailure("The pose twin failed; ending the pose", ex);
+            return false;
+        }
         snore(seat, state, player, tick);
+        return true;
     }
 
     /** Ends the effects of a pose and restores the player. */
     public void end(SitSeat seat) {
-        PoseState state = seat.poseState();
+        PoseState state = seat.getPoseState();
         if (state == null) {
             return;
         }
         seat.setPoseState(null);
-        state.twin().destroy();
+        try {
+            state.getTwin().destroy();
+        } catch (RuntimeException ex) {
+            logFailure("Could not remove the pose twin", ex);
+        }
         if (!(seat.getEntity() instanceof Player player) || !player.isOnline()) {
             return;
         }
-        player.setInvisible(state.wasInvisible());
-        if (state.wasGlowing()) {
+        player.setInvisible(state.isInvisibleBefore());
+        if (state.isGlowingBefore()) {
             player.setGlowing(true);
         }
-        if (state.sleepingIgnoredChanged()) {
+        if (state.hasChangedSleepingIgnored()) {
             player.setSleepingIgnored(false);
         }
         player.sendEquipmentChange(player, realEquipment(player));
@@ -144,7 +163,7 @@ public final class PoseEffects {
         if (config.snoringNightOnly() && (time < NIGHT_START_TICK || time > NIGHT_END_TICK)) {
             return;
         }
-        if (time % SNORE_INTERVAL_TICKS != 0 || tick - state.lastSnoreTick() < SNORE_INTERVAL_TICKS) {
+        if (tick - state.getLastSnoreTick() < SNORE_INTERVAL_TICKS) {
             return;
         }
         state.setLastSnoreTick(tick);
@@ -152,25 +171,30 @@ public final class PoseEffects {
         point.getWorld().playSound(point, Sound.ENTITY_FOX_SLEEP, SoundCategory.PLAYERS, SNORE_VOLUME, SNORE_PITCH);
     }
 
-    private static Map<EquipmentSlot, ItemStack> emptyEquipment() {
+    /** Logs a twin failure with the stack trace the first time and briefly afterwards. */
+    private void logFailure(String message, RuntimeException ex) {
+        if (failureLogged) {
+            plugin.getLogger().log(Level.FINE, message, ex);
+            return;
+        }
+        failureLogged = true;
+        plugin.getLogger().log(Level.SEVERE, message + " (further failures are logged at FINE level)", ex);
+    }
+
+    private static Map<EquipmentSlot, ItemStack> createEmptyEquipment() {
         Map<EquipmentSlot, ItemStack> items = new EnumMap<>(EquipmentSlot.class);
-        for (EquipmentSlot slot : visibleSlots()) {
+        for (EquipmentSlot slot : VISIBLE_SLOTS) {
             items.put(slot, new ItemStack(Material.AIR));
         }
-        return items;
+        return Collections.unmodifiableMap(items);
     }
 
     private static Map<EquipmentSlot, ItemStack> realEquipment(Player player) {
         PlayerInventory inventory = player.getInventory();
         Map<EquipmentSlot, ItemStack> items = new EnumMap<>(EquipmentSlot.class);
-        for (EquipmentSlot slot : visibleSlots()) {
+        for (EquipmentSlot slot : VISIBLE_SLOTS) {
             items.put(slot, inventory.getItem(slot));
         }
         return items;
-    }
-
-    private static EquipmentSlot[] visibleSlots() {
-        return new EquipmentSlot[] {EquipmentSlot.HAND, EquipmentSlot.OFF_HAND, EquipmentSlot.HEAD,
-                EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET};
     }
 }

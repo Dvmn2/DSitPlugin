@@ -1,18 +1,21 @@
 package net.dvmn2.dsitplugin;
 
-import java.util.Locale;
-import java.util.UUID;
-
 import me.clip.placeholderapi.expansion.PlaceholderExpansion;
+import net.dvmn2.dsitplugin.api.PoseType;
 import net.dvmn2.dsitplugin.api.ToggleType;
+import net.dvmn2.dsitplugin.model.SitSeat;
 import net.dvmn2.dsitplugin.storage.ToggleStore;
 import org.bukkit.OfflinePlayer;
 import org.bukkit.plugin.Plugin;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.Locale;
+import java.util.UUID;
+
 /**
  * PlaceholderAPI expansion {@code dsit}: sitting, posing, pose, crawling, toggle, playertoggle, crawltoggle.
- * This class is only loaded when PlaceholderAPI is present.
+ * PlaceholderAPI may call it from any thread, so it only uses the thread-safe lookups of the managers. This class
+ * is only loaded when PlaceholderAPI is present.
  */
 final class DSitPlaceholderExpansion extends PlaceholderExpansion {
 
@@ -59,17 +62,12 @@ final class DSitPlaceholderExpansion extends PlaceholderExpansion {
         return true;
     }
 
-    private String poseName(UUID id) {
-        var seat = sit.getSeat(id);
-        return seat == null || seat.getPoseType() == null ? "none" : seat.getPoseType().name().toLowerCase(Locale.ROOT);
-    }
-
     @Override
-    public @Nullable String onRequest(OfflinePlayer player, String params) {
+    public @Nullable String onRequest(@Nullable OfflinePlayer player, String params) {
         if (player == null) {
             return null;
         }
-        var id = player.getUniqueId();
+        UUID id = player.getUniqueId();
         return switch (params.toLowerCase(Locale.ROOT)) {
             case "sitting" -> Boolean.toString(sit.isSitting(id));
             case "posing" -> Boolean.toString(sit.isPosing(id));
@@ -80,5 +78,11 @@ final class DSitPlaceholderExpansion extends PlaceholderExpansion {
             case "crawltoggle" -> Boolean.toString(toggles.get(ToggleType.CRAWL, id));
             default -> null;
         };
+    }
+
+    private String poseName(UUID id) {
+        SitSeat seat = sit.getSeat(id);
+        PoseType type = seat == null ? null : seat.getPoseType();
+        return type == null ? "none" : type.name().toLowerCase(Locale.ROOT);
     }
 }

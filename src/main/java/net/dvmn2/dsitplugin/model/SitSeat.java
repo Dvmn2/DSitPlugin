@@ -78,7 +78,7 @@ public final class SitSeat implements Seat {
     }
 
     /** Returns the runtime state of the pose, or null for a normal seat. */
-    public @Nullable PoseState poseState() {
+    public @Nullable PoseState getPoseState() {
         return poseState;
     }
 
@@ -86,11 +86,11 @@ public final class SitSeat implements Seat {
         this.poseState = poseState;
     }
 
-    public ArmorStand seatEntity() {
+    public ArmorStand getSeatEntity() {
         return seatEntity;
     }
 
-    public BlockKey key() {
+    public BlockKey getKey() {
         return key;
     }
 
@@ -100,7 +100,7 @@ public final class SitSeat implements Seat {
     }
 
     /** Returns the block data the seat was created on (or last accepted). */
-    public BlockData snapshot() {
+    public BlockData getSnapshot() {
         return snapshot;
     }
 
@@ -108,13 +108,13 @@ public final class SitSeat implements Seat {
         this.snapshot = snapshot;
     }
 
-    /** Returns the position the entity is moved to when it gets up (without yaw and pitch). */
-    public Location standLocation() {
-        return standLocation;
+    /** Returns a copy of the position the entity is moved to when it gets up (without yaw and pitch). */
+    public Location getStandLocation() {
+        return standLocation.clone();
     }
 
     /** Returns the tick before which block validation is skipped (a piston just moved the block). */
-    public long graceUntilTick() {
+    public long getGraceUntilTick() {
         return graceUntilTick;
     }
 

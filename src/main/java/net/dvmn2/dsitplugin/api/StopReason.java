@@ -18,8 +18,10 @@ public enum StopReason {
     DEATH(false, false),
     /** The player switched to spectator mode. PlayerSit only. */
     GAMEMODE_CHANGE(false, false),
-    /** The plugin was reloaded or disabled, another plugin used the API, or the vehicle was removed. */
+    /** The plugin was reloaded or disabled, or the seat or its vehicle disappeared. */
     PLUGIN(false, true),
+    /** Another plugin stopped the seat, the stack link or the crawl through the API. */
+    API(true, true),
     /** The entity was teleported. */
     TELEPORT(false, false),
     /** The player left the server. */

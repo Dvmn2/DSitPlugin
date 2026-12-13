@@ -18,24 +18,24 @@ public final class PoseState {
         this.sleepingIgnoredChanged = sleepingIgnoredChanged;
     }
 
-    public Twin twin() {
+    public Twin getTwin() {
         return twin;
     }
 
-    public boolean wasInvisible() {
+    public boolean isInvisibleBefore() {
         return wasInvisible;
     }
 
-    public boolean wasGlowing() {
+    public boolean isGlowingBefore() {
         return wasGlowing;
     }
 
     /** Returns true if the plugin made the player ignored for night skipping and must undo it. */
-    public boolean sleepingIgnoredChanged() {
+    public boolean hasChangedSleepingIgnored() {
         return sleepingIgnoredChanged;
     }
 
-    public long lastSnoreTick() {
+    public long getLastSnoreTick() {
         return lastSnoreTick;
     }
 

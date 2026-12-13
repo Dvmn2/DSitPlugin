@@ -1,15 +1,15 @@
 package net.dvmn2.dsitplugin;
 
-import java.util.EnumMap;
-import java.util.Locale;
-import java.util.Map;
-
 import net.kyori.adventure.audience.Audience;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.minimessage.MiniMessage;
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
 import net.kyori.adventure.text.minimessage.tag.resolver.TagResolver;
 import org.bukkit.entity.Player;
+
+import java.util.EnumMap;
+import java.util.Locale;
+import java.util.Map;
 
 /** Localised messages (MiniMessage). Texts are in code on purpose; see README. */
 public final class Lang {
@@ -36,7 +36,12 @@ public final class Lang {
         TOGGLE_PLAYERSIT_OFF,
         TOGGLE_CRAWL_ON,
         TOGGLE_CRAWL_OFF,
-        TOGGLE_OTHER
+        TOGGLE_OTHER,
+        FEATURE_SIT,
+        FEATURE_PLAYERSIT,
+        FEATURE_CRAWL,
+        STATE_ON,
+        STATE_OFF
     }
 
     private static final MiniMessage MINI = MiniMessage.miniMessage();
@@ -62,8 +67,8 @@ public final class Lang {
         put(Key.ERROR_NO_TARGETS, "<red>Игроки не найдены.", "<red>No players found.");
         put(Key.ERROR_POSES_UNAVAILABLE, "<red>Позы недоступны: на сервере не установлен PacketEvents.",
                 "<red>Poses are unavailable: PacketEvents is not installed.");
-        put(Key.HINT_GET_UP, "<green>Нажмите <gold><key:key.sneak></gold>, чтобы встать.",
-                "<green>Press <gold><key:key.sneak></gold> to get up.");
+        put(Key.HINT_GET_UP, "<gray>Нажмите <gold><key:key.sneak></gold>, чтобы встать.",
+                "<gray>Press <gold><key:key.sneak></gold> to get up.");
         put(Key.TOGGLE_SIT_ON, "<green>Посадка на блоки включена.", "<green>Sitting on blocks is on.");
         put(Key.TOGGLE_SIT_OFF, "<yellow>Посадка на блоки выключена.", "<yellow>Sitting on blocks is off.");
         put(Key.TOGGLE_PLAYERSIT_ON, "<green>Посадка на игроков включена.", "<green>Sitting on players is on.");
@@ -72,6 +77,12 @@ public final class Lang {
         put(Key.TOGGLE_CRAWL_OFF, "<yellow>Автоползание выключено.", "<yellow>Automatic crawling is off.");
         put(Key.TOGGLE_OTHER, "<green>Переключатель <feature> для <player>: <state>.",
                 "<green>Switch <feature> for <player>: <state>.");
+        put(Key.FEATURE_SIT, "посадка на блоки", "sitting on blocks");
+        put(Key.FEATURE_PLAYERSIT, "посадка на игроков", "sitting on players");
+        put(Key.FEATURE_CRAWL, "автоползание", "automatic crawling");
+        put(Key.STATE_ON, "включена", "on");
+        put(Key.STATE_OFF, "выключена", "off");
+        verify();
     }
 
     private Lang() {
@@ -79,7 +90,8 @@ public final class Lang {
 
     /** Sets the configured language: ru, en or auto (client locale, English fallback). */
     public static void setLanguage(String value) {
-        language = value;
+        String normalized = value.trim().toLowerCase(Locale.ROOT);
+        language = normalized.isEmpty() ? "auto" : normalized;
     }
 
     /** Renders a message for the audience. */
@@ -90,6 +102,11 @@ public final class Lang {
     /** Sends a message. */
     public static void send(Audience audience, Key key, TagResolver... resolvers) {
         audience.sendMessage(get(key, audience, resolvers));
+    }
+
+    /** Creates a placeholder that is replaced by an already built component, such as another message. */
+    public static TagResolver component(String name, Component value) {
+        return Placeholder.component(name, value);
     }
 
     /** Creates an unparsed placeholder, safe for player-controlled text. */
@@ -110,5 +127,14 @@ public final class Lang {
     private static void put(Key key, String ru, String en) {
         RU.put(key, ru);
         EN.put(key, en);
+    }
+
+    /** Fails class loading if a key has no text in some language, instead of failing later at a player. */
+    private static void verify() {
+        for (Key key : Key.values()) {
+            if (!RU.containsKey(key) || !EN.containsKey(key)) {
+                throw new IllegalStateException("Missing message text for " + key);
+            }
+        }
     }
 }

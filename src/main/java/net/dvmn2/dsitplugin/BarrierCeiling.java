@@ -1,9 +1,5 @@
 package net.dvmn2.dsitplugin;
 
-import java.util.HashMap;
-import java.util.Map;
-import java.util.UUID;
-
 import net.dvmn2.dsitplugin.util.CrawlGeometry;
 import org.bukkit.Location;
 import org.bukkit.Material;
@@ -12,6 +8,10 @@ import org.bukkit.block.Block;
 import org.bukkit.block.data.BlockData;
 import org.bukkit.entity.Player;
 import org.jetbrains.annotations.Nullable;
+
+import java.util.HashMap;
+import java.util.Map;
+import java.util.UUID;
 
 /**
  * Crawl ceiling made of a client-side barrier block. A barrier is a full block, so its bottom is always at an

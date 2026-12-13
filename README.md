@@ -36,25 +36,25 @@ Package `net.dvmn2.dsitplugin`:
 | `SitRules` | stateless checks for a seat (blacklist, headroom, distance, ray trace) |
 | `SitManager` | seats on blocks and poses (a pose is a seat with a pose type): create, stop, validate, rotate, piston relocation |
 | `PlayerSitManager` | stacks of players: links, spacers, eject, get off |
-| `CrawlManager` | crawl state, client-side barrier, corridor and double-sneak starts |
+| `CrawlManager` | crawl state, client-side ceiling (through `CeilingRenderer`), corridor and double-sneak starts |
 | `DSitApiImpl` | implementation of the public API |
 | `DSitPlaceholderExpansion` | PlaceholderAPI expansion; loaded only if PlaceholderAPI is enabled |
 | `api` | public API: `DSitApi`, `Seat`, `SeatOptions`, result enums, `StopReason` |
 | `api.event` | Bukkit events (pre events are cancellable) |
-| `command.DSitCommand` | Brigadier trees `createSit()` and `createCrawl()` |
+| `command.DSitCommand` | Brigadier trees `createSit()`, `createLay()`, `createLegsUp()`, `createBellyflop()`, `createSpin()` and `createCrawl()` |
 | `config.BlockEntryRegistry` | parser and index of block entries (`name;bonus[state]`, `#tag`) |
 | `listener` | `SitListener`, `PlayerSitListener`, `PoseListener`, `CrawlListener`, `BlockChangeListener`, `SessionListener` |
-| `model` | `SitSeat`, `PlayerLink`, `CrawlState`, `BlockKey` |
-| `storage.ToggleStore` | personal switches, YAML, async atomic writes |
+| `model` | `SitSeat`, `PoseState`, `PlayerLink`, `CrawlState`, `TwinSpec`, `BlockKey` |
+| `storage.ToggleStore` | personal switches, YAML, ordered async atomic writes, a corrupt file is moved aside |
 | `util` | `SeatGeometry`, `CrawlGeometry`, `CorridorProbe`, `Angles`, `AtomicFiles` |
 | `packet` | everything that touches PacketEvents: `PacketTwin`, `PacketTwinFactory`, `ShulkerCeiling`, `Packets`. Nothing outside this package imports PacketEvents, so the plugin runs without it |
 
-Threading: everything that touches the Bukkit API runs on the main thread. The only async work is writing `toggles.yml` from a serialized snapshot.
+Threading: everything that touches the Bukkit API runs on the main thread. The only async work is writing `toggles.yml` from a serialized snapshot (numbered, so an older snapshot never overwrites a newer one). PlaceholderAPI may call the expansion from any thread, so the read-only lookups it uses (`SitManager.getSeat(UUID)`, `hasSeat`, `isSitting`, `isPosing`, `CrawlManager.isCrawling(UUID)`, `ToggleStore.get`) are backed by concurrent collections; every other method of the managers is main thread only.
 
 Lifecycle:
 
 1. `onEnable`: default config, settings, managers (constructor injection), listeners, commands (lifecycle event), API service, `ToggleStore.start()`, `SitManager.start()` (removes orphaned seat entities), `PlayerSitManager.start()`, PlaceholderAPI, `DSitLoadedEvent`.
-2. `onDisable`: placeholders, crawls (barriers restored), stacks (spacers removed), seats (entities teleported to the stand-up position, entities removed), toggles (synchronous save).
+2. `onDisable`: placeholders, stacks (spacers removed), seats (entities teleported to the stand-up position, entities removed), crawls (ceilings restored), toggles (synchronous save).
 3. `/dsit reload`: `DSitReloadEvent` (cancellable), config and language, PlaceholderAPI re-registered. Active seats, stacks and crawls are kept.
 
 ## Public API
@@ -66,7 +66,7 @@ SitResult result = api.sit(player, block, SeatOptions.defaults().withOffset(0, 0
 api.stopSit(player, true);
 ```
 
-All methods must be called from the main thread. API calls do not check permissions, toggles, worlds or distances; the cancellable pre events are the only filter.
+All methods must be called from the main thread. API calls do not check permissions, toggles, worlds or distances; the cancellable pre events are the only filter. The `stop*` methods use `StopReason.API`, which is cancellable, so they return false if a listener vetoed the stop.
 
 | Area | Methods |
 |---|---|
@@ -97,6 +97,7 @@ Events (package `net.dvmn2.dsitplugin.api.event`):
 |---|---|---|
 | `BLOCK_BREAK`, `DAMAGE`, `GET_UP`, `KICKED` | yes | yes |
 | `ENVIRONMENT`, `SWITCH` | yes | no |
+| `API` | yes | yes |
 | `PLUGIN`, `DISCONNECT` | no | yes |
 | `DEATH`, `GAMEMODE_CHANGE`, `TELEPORT` | no | no |
 
@@ -111,9 +112,9 @@ None.
 | `plugins/DSitPlugin/config.yml` | YAML | none | see `MODRINTH.md` |
 | `plugins/DSitPlugin/toggles.yml` | YAML, keys `version`, `sit`, `playersit`, `crawl` | `1` | UUID lists of players whose switch differs from the configured default; written every 30 s when dirty, and on disable |
 
-Because only deviations are stored, changing `default-enabled` flips the effective value for players listed in the file. There is no migration; an unknown `version` is not checked yet because only version 1 exists.
+Because only deviations are stored, changing `default-enabled` flips the effective value for players listed in the file. There is no migration; a file with a newer `version` is read with a warning. An unreadable file is moved to `toggles.yml.corrupt` and the plugin starts with no stored switches.
 
-Entities created by the plugin are non-persistent `Interaction` entities with the PDC key `dsitplugin:role` (`SEAT` or `SPACER`). Orphans are removed on enable and on `EntitiesLoadEvent`.
+Entities created by the plugin are non-persistent (marker `ArmorStand` seats and `Interaction` spacers) and carry the PDC key `dsitplugin:role` (`SEAT` or `SPACER`). Orphans are removed on enable and on `EntitiesLoadEvent`.
 
 ## Conventions and constraints
 

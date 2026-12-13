@@ -1,7 +1,5 @@
 package net.dvmn2.dsitplugin.listener;
 
-import java.util.function.Supplier;
-
 import net.dvmn2.dsitplugin.DSitSettings;
 import net.dvmn2.dsitplugin.SitManager;
 import net.dvmn2.dsitplugin.model.PoseState;
@@ -23,6 +21,9 @@ import org.bukkit.event.player.PlayerDropItemEvent;
 import org.bukkit.event.player.PlayerInteractAtEntityEvent;
 import org.bukkit.event.player.PlayerInteractEntityEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
+import org.jetbrains.annotations.Nullable;
+
+import java.util.function.Supplier;
 
 /** Restrictions on a posing player, and the animations that are mirrored on the twin. */
 public final class PoseListener implements Listener {
@@ -99,7 +100,7 @@ public final class PoseListener implements Listener {
         if (event.getDamage() > 0.0 && entity instanceof Player player) {
             PoseState state = stateOf(player);
             if (state != null) {
-                state.twin().showDamage();
+                state.getTwin().showDamage();
             }
         }
     }
@@ -108,7 +109,7 @@ public final class PoseListener implements Listener {
     public void onSwing(PlayerAnimationEvent event) {
         PoseState state = stateOf(event.getPlayer());
         if (state != null) {
-            state.twin().showSwing(event.getAnimationType() != PlayerAnimationType.OFF_ARM_SWING);
+            state.getTwin().showSwing(event.getAnimationType() != PlayerAnimationType.OFF_ARM_SWING);
         }
     }
 
@@ -116,8 +117,8 @@ public final class PoseListener implements Listener {
         return stateOf(player) != null;
     }
 
-    private PoseState stateOf(Player player) {
+    private @Nullable PoseState stateOf(Player player) {
         SitSeat seat = sit.getSeat(player);
-        return seat == null ? null : seat.poseState();
+        return seat == null ? null : seat.getPoseState();
     }
 }

@@ -1,12 +1,5 @@
 package net.dvmn2.dsitplugin.packet;
 
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Optional;
-import java.util.UUID;
-import java.util.function.Supplier;
-
 import com.github.retrooper.packetevents.protocol.entity.data.EntityData;
 import com.github.retrooper.packetevents.protocol.entity.data.EntityDataTypes;
 import com.github.retrooper.packetevents.protocol.entity.type.EntityTypes;
@@ -20,9 +13,17 @@ import io.github.retrooper.packetevents.util.SpigotReflectionUtil;
 import net.dvmn2.dsitplugin.CeilingRenderer;
 import net.dvmn2.dsitplugin.DSitSettings;
 import net.dvmn2.dsitplugin.util.CrawlGeometry;
+import net.dvmn2.dsitplugin.util.SeatGeometry;
 import org.bukkit.Location;
 import org.bukkit.entity.Player;
 import org.jetbrains.annotations.Nullable;
+
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.function.Supplier;
 
 /**
  * Crawl ceiling made of a client-side closed shulker. The client snaps a shulker to the block grid (Y to whole
@@ -46,7 +47,6 @@ public final class ShulkerCeiling implements CeilingRenderer {
     private static final double MAX_LID_EXTENSION_BLOCKS = 0.5;
     private static final double LID_EXTENSION_FACTOR = 4.0;
     private static final int MAX_RAW_PEEK = 100;
-    private static final double BLOCK_CENTRE = 0.5;
 
     private final Supplier<DSitSettings> settings;
     private final Map<UUID, Ghost> ghosts = new HashMap<>();
@@ -78,7 +78,7 @@ public final class ShulkerCeiling implements CeilingRenderer {
         boolean lidChanged = ghost.peek != plan.peek();
         if (moved) {
             Packets.send(player, new WrapperPlayServerEntityTeleport(ghost.id,
-                    new Vector3d(blockX + BLOCK_CENTRE, plan.y(), blockZ + BLOCK_CENTRE), 0.0f, 0.0f, false));
+                    new Vector3d(centreOf(blockX), plan.y(), centreOf(blockZ)), 0.0f, 0.0f, false));
         }
         if (lidChanged) {
             Packets.send(player, new WrapperPlayServerEntityMetadata(ghost.id, List.of(
@@ -121,7 +121,7 @@ public final class ShulkerCeiling implements CeilingRenderer {
         ghost.set(blockX, plan.y(), blockZ, plan.peek());
         ghosts.put(player.getUniqueId(), ghost);
         Packets.send(player, new WrapperPlayServerSpawnEntity(ghost.id, Optional.of(UUID.randomUUID()),
-                EntityTypes.SHULKER, new Vector3d(blockX + BLOCK_CENTRE, plan.y(), blockZ + BLOCK_CENTRE),
+                EntityTypes.SHULKER, new Vector3d(centreOf(blockX), plan.y(), centreOf(blockZ)),
                 0.0f, 0.0f, 0.0f, 0, Optional.of(new Vector3d(0, 0, 0))));
         Packets.send(player, new WrapperPlayServerEntityMetadata(ghost.id, List.of(
                 new EntityData<>(META_FLAGS, EntityDataTypes.BYTE, flagsOf(settings.get().crawl().debugShowCeiling())),
@@ -136,6 +136,10 @@ public final class ShulkerCeiling implements CeilingRenderer {
     }
 
     /** Whole block height of the shulker and the raw lid opening, 0 to 100. */
+    private static double centreOf(int block) {
+        return block + SeatGeometry.BLOCK_CENTER;
+    }
+
     private record Plan(int y, int peek) {
     }
 

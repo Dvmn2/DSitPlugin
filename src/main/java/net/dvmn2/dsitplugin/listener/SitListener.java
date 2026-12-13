@@ -1,7 +1,5 @@
 package net.dvmn2.dsitplugin.listener;
 
-import java.util.function.Supplier;
-
 import net.dvmn2.dsitplugin.DSitSettings;
 import net.dvmn2.dsitplugin.OperationGuard;
 import net.dvmn2.dsitplugin.Permissions;
@@ -27,6 +25,8 @@ import org.bukkit.event.player.PlayerInteractAtEntityEvent;
 import org.bukkit.event.player.PlayerInteractEntityEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.inventory.EquipmentSlot;
+
+import java.util.function.Supplier;
 
 /** Right clicks on blocks, clicks on seat entities, and mounting and dismounting of seat entities. */
 public final class SitListener implements Listener {
@@ -149,7 +149,7 @@ public final class SitListener implements Listener {
         }
     }
 
-    /** A cancellable dismount of a sneaking player is the player pressing sneak; others come from commands or plugins. */
+    /** A cancellable dismount of a sneaking player is the player pressing sneak; others come from other code. */
     private boolean isSneakDismount(LivingEntity living) {
         return living instanceof Player player && player.isSneaking();
     }

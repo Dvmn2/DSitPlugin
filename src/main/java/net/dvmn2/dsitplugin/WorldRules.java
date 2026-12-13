@@ -1,8 +1,8 @@
 package net.dvmn2.dsitplugin;
 
-import java.util.function.Supplier;
-
 import org.bukkit.entity.Player;
+
+import java.util.function.Supplier;
 
 /** Decides whether the plugin features are allowed in the world of a player. Main thread only. */
 public final class WorldRules {
@@ -13,7 +13,7 @@ public final class WorldRules {
         this.settings = settings;
     }
 
-    /** Returns true if the world is not blacklisted, is whitelisted (or the whitelist is empty), or the player bypasses. */
+    /** Returns true if the player bypasses, or the world is not blacklisted and is whitelisted (or no whitelist). */
     public boolean isAllowed(Player player) {
         if (player.hasPermission(Permissions.BYPASS_WORLD)) {
             return true;

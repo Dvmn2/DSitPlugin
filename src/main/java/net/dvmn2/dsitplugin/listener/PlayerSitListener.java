@@ -1,7 +1,5 @@
 package net.dvmn2.dsitplugin.listener;
 
-import java.util.function.Supplier;
-
 import net.dvmn2.dsitplugin.CrawlManager;
 import net.dvmn2.dsitplugin.DSitSettings;
 import net.dvmn2.dsitplugin.Permissions;
@@ -15,6 +13,7 @@ import net.dvmn2.dsitplugin.api.event.SitEvent;
 import net.dvmn2.dsitplugin.storage.ToggleStore;
 import org.bukkit.Bukkit;
 import org.bukkit.GameMode;
+import org.bukkit.Location;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
@@ -24,6 +23,8 @@ import org.bukkit.event.player.PlayerInteractAtEntityEvent;
 import org.bukkit.event.player.PlayerInteractEntityEvent;
 import org.bukkit.event.player.PlayerToggleSneakEvent;
 import org.bukkit.inventory.EquipmentSlot;
+
+import java.util.function.Supplier;
 
 /** Clicking on players to sit on them, and sneaking to throw riders off. */
 public final class PlayerSitListener implements Listener {
@@ -55,8 +56,7 @@ public final class PlayerSitListener implements Listener {
             event.setCancelled(true);
             return;
         }
-        if (canSitOn(rider, target)
-                && playerSit.sitOnPlayer(rider, playerSit.topOf(target)) == PlayerSitResult.SUCCESS) {
+        if (canSitOn(rider, target) && playerSit.sitOnPlayer(rider, target) == PlayerSitResult.SUCCESS) {
             event.setCancelled(true);
         }
     }
@@ -128,8 +128,8 @@ public final class PlayerSitListener implements Listener {
         }
         double half = rider.getHeight() / 2.0;
         double targetHalf = target.getHeight() / 2.0;
-        var a = rider.getLocation().add(0.0, half, 0.0);
-        var b = target.getLocation().add(0.0, targetHalf, 0.0);
+        Location a = rider.getLocation().add(0.0, half, 0.0);
+        Location b = target.getLocation().add(0.0, targetHalf, 0.0);
         return a.getWorld().equals(b.getWorld()) && a.distanceSquared(b) <= maxBlocks * maxBlocks;
     }
 }

@@ -1,8 +1,5 @@
 package net.dvmn2.dsitplugin.listener;
 
-import java.util.Iterator;
-import java.util.List;
-
 import net.dvmn2.dsitplugin.SitManager;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
@@ -18,6 +15,10 @@ import org.bukkit.event.block.BlockPistonRetractEvent;
 import org.bukkit.event.block.LeavesDecayEvent;
 import org.bukkit.event.entity.EntityChangeBlockEvent;
 import org.bukkit.event.entity.EntityExplodeEvent;
+import org.jetbrains.annotations.Nullable;
+
+import java.util.Iterator;
+import java.util.List;
 
 /**
  * Block changes under seats. Cancellable changes are vetoed if a seat cannot be removed; everything else
@@ -98,7 +99,7 @@ public final class BlockChangeListener implements Listener {
         }
     }
 
-    private static BlockFace faceTowards(Block from, Block to) {
+    private static @Nullable BlockFace faceTowards(Block from, Block to) {
         int dx = Integer.signum(to.getX() - from.getX());
         int dy = Integer.signum(to.getY() - from.getY());
         int dz = Integer.signum(to.getZ() - from.getZ());

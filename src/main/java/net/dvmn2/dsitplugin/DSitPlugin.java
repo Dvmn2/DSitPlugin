@@ -1,7 +1,5 @@
 package net.dvmn2.dsitplugin;
 
-import java.util.List;
-
 import io.papermc.paper.command.brigadier.Commands;
 import io.papermc.paper.plugin.lifecycle.event.types.LifecycleEvents;
 import net.dvmn2.dsitplugin.api.DSitApi;
@@ -17,9 +15,12 @@ import net.dvmn2.dsitplugin.listener.SitListener;
 import net.dvmn2.dsitplugin.packet.PacketTwinFactory;
 import net.dvmn2.dsitplugin.packet.ShulkerCeiling;
 import net.dvmn2.dsitplugin.storage.ToggleStore;
+import org.bukkit.plugin.PluginManager;
 import org.bukkit.plugin.ServicePriority;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.jetbrains.annotations.Nullable;
+
+import java.util.List;
 
 /** DSit: sitting on blocks, sitting on players and crawling. */
 public final class DSitPlugin extends JavaPlugin {
@@ -43,41 +44,9 @@ public final class DSitPlugin extends JavaPlugin {
         PluginKeys keys = new PluginKeys(this);
         OperationGuard guard = new OperationGuard();
         WorldRules worldRules = new WorldRules(this::settings);
-        toggles = new ToggleStore(this, this::settings);
-        SitRules rules = new SitRules(this::settings, worldRules);
-        SeatFactory factory = new SeatFactory(keys);
-        boolean packetEvents = getServer().getPluginManager().isPluginEnabled(PACKET_EVENTS);
-        if (!packetEvents) {
-            getLogger().warning("PacketEvents is not installed: poses are unavailable and crawling uses barrier blocks");
-        }
-        TwinFactory twins = packetEvents ? PacketTwinFactory.of(this) : null;
-        CeilingRenderer ceiling = packetEvents ? ShulkerCeiling.create(this::settings) : new BarrierCeiling();
-        poseEffects = new PoseEffects(this, this::settings, twins);
-        crawl = new CrawlManager(this, this::settings, toggles, worldRules, ceiling);
-        sit = new SitManager(this, this::settings, keys, factory, guard, toggles, rules, poseEffects,
-                player -> crawl.isCrawling(player));
-        playerSit = new PlayerSitManager(this, this::settings, keys, factory, guard, sit);
-
-        var pluginManager = getServer().getPluginManager();
-        pluginManager.registerEvents(new SitListener(this::settings, keys, guard, sit, playerSit), this);
-        pluginManager.registerEvents(new PlayerSitListener(this::settings, toggles, worldRules, playerSit, crawl),
-                this);
-        pluginManager.registerEvents(new CrawlListener(this::settings, crawl), this);
-        pluginManager.registerEvents(new PoseListener(this::settings, sit), this);
-        pluginManager.registerEvents(new BlockChangeListener(sit), this);
-        pluginManager.registerEvents(new SessionListener(this::settings, keys, guard, sit, playerSit, crawl), this);
-
-        DSitCommand command = new DSitCommand(this, this::settings, sit, crawl, toggles);
-        getLifecycleManager().registerEventHandler(LifecycleEvents.COMMANDS, event -> {
-            Commands registrar = event.registrar();
-            registrar.register(command.createSit(), "Sit down or get up", List.of("sit"));
-            registrar.register(command.createLay(), "Lie down", List.of("lay", "layback"));
-            registrar.register(command.createLegsUp(), "Lie down with the legs up", List.of("legsup"));
-            registrar.register(command.createBellyflop(), "Lie face down", List.of("bellyflop"));
-            registrar.register(command.createSpin(), "Spin", List.of("spin"));
-            registrar.register(command.createCrawl(), "Start or stop crawling", List.of("crawl"));
-        });
-
+        createManagers(keys, guard, worldRules);
+        registerListeners(keys, guard, worldRules);
+        registerCommands();
         getServer().getServicesManager().register(DSitApi.class,
                 new DSitApiImpl(sit, playerSit, crawl, toggles, poseEffects), this, ServicePriority.Normal);
 
@@ -85,7 +54,7 @@ public final class DSitPlugin extends JavaPlugin {
         sit.start();
         playerSit.start();
         refreshPlaceholders();
-        pluginManager.callEvent(new DSitLoadedEvent());
+        getServer().getPluginManager().callEvent(new DSitLoadedEvent());
         getLogger().info("DSit " + getPluginMeta().getVersion() + " enabled");
     }
 
@@ -95,14 +64,14 @@ public final class DSitPlugin extends JavaPlugin {
             placeholderCleanup.run();
             placeholderCleanup = null;
         }
-        if (crawl != null) {
-            crawl.shutdown();
-        }
         if (playerSit != null) {
             playerSit.shutdown();
         }
         if (sit != null) {
             sit.shutdown();
+        }
+        if (crawl != null) {
+            crawl.shutdown();
         }
         if (toggles != null) {
             toggles.shutdown();
@@ -134,6 +103,48 @@ public final class DSitPlugin extends JavaPlugin {
     /** Returns the current configuration snapshot. */
     public DSitSettings settings() {
         return settings;
+    }
+
+    private void createManagers(PluginKeys keys, OperationGuard guard, WorldRules worldRules) {
+        toggles = new ToggleStore(this, this::settings);
+        SitRules rules = new SitRules(this::settings, worldRules);
+        SeatFactory factory = new SeatFactory(keys);
+        boolean packetEvents = getServer().getPluginManager().isPluginEnabled(PACKET_EVENTS);
+        if (!packetEvents) {
+            getLogger().warning("PacketEvents is not installed: poses are unavailable and crawling uses "
+                    + "barrier blocks");
+        }
+        TwinFactory twins = packetEvents ? PacketTwinFactory.of(this) : null;
+        CeilingRenderer ceiling = packetEvents ? ShulkerCeiling.create(this::settings) : new BarrierCeiling();
+        poseEffects = new PoseEffects(this, this::settings, twins);
+        crawl = new CrawlManager(this, this::settings, toggles, worldRules, ceiling);
+        sit = new SitManager(this, this::settings, keys, factory, guard, toggles, rules, poseEffects,
+                crawl::isCrawling);
+        playerSit = new PlayerSitManager(this, this::settings, keys, factory, guard, sit);
+    }
+
+    private void registerListeners(PluginKeys keys, OperationGuard guard, WorldRules worldRules) {
+        PluginManager pluginManager = getServer().getPluginManager();
+        pluginManager.registerEvents(new SitListener(this::settings, keys, guard, sit, playerSit), this);
+        pluginManager.registerEvents(new PlayerSitListener(this::settings, toggles, worldRules, playerSit, crawl),
+                this);
+        pluginManager.registerEvents(new CrawlListener(this::settings, crawl), this);
+        pluginManager.registerEvents(new PoseListener(this::settings, sit), this);
+        pluginManager.registerEvents(new BlockChangeListener(sit), this);
+        pluginManager.registerEvents(new SessionListener(this::settings, keys, guard, sit, playerSit, crawl), this);
+    }
+
+    private void registerCommands() {
+        DSitCommand command = new DSitCommand(this, this::settings, sit, crawl, toggles);
+        getLifecycleManager().registerEventHandler(LifecycleEvents.COMMANDS, event -> {
+            Commands registrar = event.registrar();
+            registrar.register(command.createSit(), "Sit down or get up", List.of("sit"));
+            registrar.register(command.createLay(), "Lie down", List.of("lay", "layback"));
+            registrar.register(command.createLegsUp(), "Lie down with the legs up", List.of("legsup"));
+            registrar.register(command.createBellyflop(), "Lie face down", List.of("bellyflop"));
+            registrar.register(command.createSpin(), "Spin", List.of("spin"));
+            registrar.register(command.createCrawl(), "Start or stop crawling", List.of("crawl"));
+        });
     }
 
     private void reloadSettings() {

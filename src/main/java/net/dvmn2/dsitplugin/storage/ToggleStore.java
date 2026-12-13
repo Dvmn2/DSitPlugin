@@ -1,28 +1,34 @@
 package net.dvmn2.dsitplugin.storage;
 
+import net.dvmn2.dsitplugin.DSitSettings;
+import net.dvmn2.dsitplugin.api.ToggleType;
+import net.dvmn2.dsitplugin.util.AtomicFiles;
+import org.bukkit.configuration.InvalidConfigurationException;
+import org.bukkit.configuration.file.YamlConfiguration;
+import org.bukkit.plugin.Plugin;
+import org.bukkit.scheduler.BukkitTask;
+import org.jetbrains.annotations.Nullable;
+
 import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.EnumMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
 import java.util.logging.Level;
 
-import net.dvmn2.dsitplugin.DSitSettings;
-import net.dvmn2.dsitplugin.api.ToggleType;
-import net.dvmn2.dsitplugin.util.AtomicFiles;
-import org.bukkit.configuration.file.YamlConfiguration;
-import org.bukkit.plugin.Plugin;
-import org.bukkit.scheduler.BukkitTask;
-
 /**
  * Personal switches. Only deviations from the configured default are stored, so a player who never touched a
- * switch costs nothing. Reads and writes happen on the main thread; the file is written asynchronously.
+ * switch costs nothing. Changes happen on the main thread and the file is written asynchronously;
+ * {@link #get} is safe from any thread (PlaceholderAPI).
  */
 public final class ToggleStore {
 
@@ -35,15 +41,17 @@ public final class ToggleStore {
     private final File file;
     private final Map<ToggleType, Set<UUID>> exceptions = new EnumMap<>(ToggleType.class);
     private final Object writeLock = new Object();
-    private boolean dirty;
-    private BukkitTask task;
+    private volatile boolean dirty;
+    private long nextSequence;
+    private long lastWrittenSequence;
+    private @Nullable BukkitTask task;
 
     public ToggleStore(Plugin plugin, Supplier<DSitSettings> settings) {
         this.plugin = plugin;
         this.settings = settings;
         this.file = new File(plugin.getDataFolder(), FILE_NAME);
         for (ToggleType type : ToggleType.values()) {
-            exceptions.put(type, new HashSet<>());
+            exceptions.put(type, ConcurrentHashMap.newKeySet());
         }
     }
 
@@ -61,8 +69,8 @@ public final class ToggleStore {
             task = null;
         }
         if (dirty) {
-            writeBytes(serialize());
             dirty = false;
+            writeBytes(++nextSequence, serialize());
         }
     }
 
@@ -95,7 +103,16 @@ public final class ToggleStore {
         if (!file.isFile()) {
             return;
         }
-        YamlConfiguration yaml = YamlConfiguration.loadConfiguration(file);
+        YamlConfiguration yaml = new YamlConfiguration();
+        try {
+            yaml.load(file);
+        } catch (IOException | InvalidConfigurationException ex) {
+            quarantine(ex);
+            return;
+        }
+        if (yaml.getInt("version", FORMAT_VERSION) > FORMAT_VERSION) {
+            plugin.getLogger().warning(FILE_NAME + " was written by a newer version; unknown data will be dropped");
+        }
         for (ToggleType type : ToggleType.values()) {
             for (String raw : yaml.getStringList(keyOf(type))) {
                 try {
@@ -107,13 +124,27 @@ public final class ToggleStore {
         }
     }
 
+    /** Moves an unreadable file aside, so the next save does not destroy it. */
+    private void quarantine(Exception cause) {
+        Path backup = file.toPath().resolveSibling(FILE_NAME + ".corrupt");
+        try {
+            Files.move(file.toPath(), backup, StandardCopyOption.REPLACE_EXISTING);
+            plugin.getLogger().log(Level.SEVERE, FILE_NAME + " is unreadable; moved to " + backup.getFileName()
+                    + " and starting empty", cause);
+        } catch (IOException moveFailure) {
+            plugin.getLogger().log(Level.SEVERE, FILE_NAME + " is unreadable and could not be moved aside; "
+                    + "it will be overwritten", cause);
+        }
+    }
+
     private void saveIfDirty() {
         if (!dirty) {
             return;
         }
         dirty = false;
+        long sequence = ++nextSequence;
         byte[] bytes = serialize();
-        plugin.getServer().getScheduler().runTaskAsynchronously(plugin, () -> writeBytes(bytes));
+        plugin.getServer().getScheduler().runTaskAsynchronously(plugin, () -> writeBytes(sequence, bytes));
     }
 
     private byte[] serialize() {
@@ -129,11 +160,17 @@ public final class ToggleStore {
         return yaml.saveToString().getBytes(StandardCharsets.UTF_8);
     }
 
-    private void writeBytes(byte[] bytes) {
+    /** Writes a snapshot unless a newer one was already written; a failed write is retried with the next save. */
+    private void writeBytes(long sequence, byte[] bytes) {
         synchronized (writeLock) {
+            if (sequence < lastWrittenSequence) {
+                return;
+            }
             try {
                 AtomicFiles.write(file.toPath(), bytes);
+                lastWrittenSequence = sequence;
             } catch (IOException ex) {
+                dirty = true;
                 plugin.getLogger().log(Level.SEVERE, "Could not write " + FILE_NAME, ex);
             }
         }

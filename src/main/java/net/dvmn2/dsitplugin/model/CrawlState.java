@@ -1,34 +1,28 @@
 package net.dvmn2.dsitplugin.model;
 
-import java.util.UUID;
-
 import net.dvmn2.dsitplugin.api.CrawlMethod;
+
+import java.util.UUID;
 
 /** Runtime state of one crawling player. Main thread only. */
 public final class CrawlState {
 
     private final UUID player;
     private final CrawlMethod method;
-    private final long createdMillis;
     private boolean armed;
     private boolean enteredCorridor;
 
-    public CrawlState(UUID player, CrawlMethod method, long createdMillis) {
+    public CrawlState(UUID player, CrawlMethod method) {
         this.player = player;
         this.method = method;
-        this.createdMillis = createdMillis;
     }
 
-    public UUID player() {
+    public UUID getPlayer() {
         return player;
     }
 
-    public CrawlMethod method() {
+    public CrawlMethod getMethod() {
         return method;
-    }
-
-    public long createdMillis() {
-        return createdMillis;
     }
 
     /** Returns true once the first tick passed; before that sneaking and movement are ignored. */

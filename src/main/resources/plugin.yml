@@ -65,10 +65,14 @@ permissions:
   dsit.reload:
     description: Reload the configuration
     default: op
+  dsit.toggle.others:
+    description: Switch the personal toggles of other players
+    default: op
   dsit.admin:
     description: Administrative permissions (does not include bypass)
     default: op
     children:
       dsit.reload: true
+      dsit.toggle.others: true
       dsit.kick.sit: true
       dsit.kick.pose: true

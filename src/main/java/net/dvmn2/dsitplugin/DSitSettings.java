@@ -1,15 +1,15 @@
 package net.dvmn2.dsitplugin;
 
+import net.dvmn2.dsitplugin.config.BlockEntryRegistry;
+import org.bukkit.configuration.ConfigurationSection;
+
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.logging.Logger;
 
-import net.dvmn2.dsitplugin.config.BlockEntryRegistry;
-import org.bukkit.configuration.ConfigurationSection;
-
-/** Immutable snapshot of {@code config.yml}. Safe to read from any thread. */
+/** Immutable snapshot of {@code config.yml}. Safe to share between threads; block lookups are main thread only. */
 public record DSitSettings(
         String language,
         boolean placeholderApi,
@@ -34,7 +34,9 @@ public record DSitSettings(
     private static final String DEFAULT_LANGUAGE = "auto";
     private static final double MAX_DISTANCE_BLOCKS = 64.0;
     private static final int MAX_STACK = 64;
+    private static final int MIN_DOUBLE_SNEAK_WINDOW_MS = 50;
     private static final int MAX_DOUBLE_SNEAK_WINDOW_MS = 5000;
+    private static final int MAX_PITCH_DEGREES = 90;
     private static final int DEFAULT_DOUBLE_SNEAK_PITCH_DEGREES = 75;
     private static final int DEFAULT_DOUBLE_SNEAK_WINDOW_MS = 400;
 
@@ -135,9 +137,10 @@ public record DSitSettings(
                 config.getBoolean(p + "get-up-on-sneak", true),
                 config.getBoolean(p + "corridor", true),
                 config.getBoolean(p + "double-sneak", false),
-                readInt(config, p + "double-sneak-pitch-degrees", DEFAULT_DOUBLE_SNEAK_PITCH_DEGREES, 0, 90, log),
-                readInt(config, p + "double-sneak-window-ms", DEFAULT_DOUBLE_SNEAK_WINDOW_MS, 50,
-                        MAX_DOUBLE_SNEAK_WINDOW_MS, log),
+                readInt(config, p + "double-sneak-pitch-degrees", DEFAULT_DOUBLE_SNEAK_PITCH_DEGREES, 0,
+                        MAX_PITCH_DEGREES, log),
+                readInt(config, p + "double-sneak-window-ms", DEFAULT_DOUBLE_SNEAK_WINDOW_MS,
+                        MIN_DOUBLE_SNEAK_WINDOW_MS, MAX_DOUBLE_SNEAK_WINDOW_MS, log),
                 config.getBoolean(p + "default-enabled", true),
                 config.getBoolean(p + "debug-show-ceiling", false));
     }

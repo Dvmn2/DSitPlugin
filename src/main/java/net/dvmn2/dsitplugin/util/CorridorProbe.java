@@ -9,8 +9,6 @@ import org.bukkit.entity.Player;
 public final class CorridorProbe {
 
     private static final double WALL_DISTANCE_BLOCKS = 0.5;
-    private static final float SECTOR_HALF_DEGREES = 45.0f;
-    private static final float SECTOR_FULL_DEGREES = 90.0f;
 
     private CorridorProbe() {
     }
@@ -21,28 +19,13 @@ public final class CorridorProbe {
      */
     public static boolean isCorridorAhead(Player player) {
         Location location = player.getLocation();
-        int[] direction = direction(location.getYaw());
-        double probeX = location.getX() + direction[0] * WALL_DISTANCE_BLOCKS;
-        double probeZ = location.getZ() + direction[1] * WALL_DISTANCE_BLOCKS;
+        BlockFace direction = Angles.cardinalOf(location.getYaw());
+        double probeX = location.getX() + direction.getModX() * WALL_DISTANCE_BLOCKS;
+        double probeZ = location.getZ() + direction.getModZ() * WALL_DISTANCE_BLOCKS;
         if (Math.floor(probeX) == location.getBlockX() && Math.floor(probeZ) == location.getBlockZ()) {
             return false;
         }
-        Block ahead = location.getBlock().getRelative(direction[0], 0, direction[1]);
+        Block ahead = location.getBlock().getRelative(direction);
         return ahead.isPassable() && !ahead.getRelative(BlockFace.UP).isPassable();
-    }
-
-    /** Returns the horizontal unit step {x, z} of the compass sector the yaw points to. */
-    static int[] direction(float yaw) {
-        float wrapped = Angles.wrapDegrees(yaw);
-        if (wrapped >= -SECTOR_HALF_DEGREES && wrapped < SECTOR_HALF_DEGREES) {
-            return new int[] {0, 1};
-        }
-        if (wrapped >= SECTOR_HALF_DEGREES && wrapped < SECTOR_HALF_DEGREES + SECTOR_FULL_DEGREES) {
-            return new int[] {-1, 0};
-        }
-        if (wrapped >= -SECTOR_HALF_DEGREES - SECTOR_FULL_DEGREES && wrapped < -SECTOR_HALF_DEGREES) {
-            return new int[] {1, 0};
-        }
-        return new int[] {0, -1};
     }
 }

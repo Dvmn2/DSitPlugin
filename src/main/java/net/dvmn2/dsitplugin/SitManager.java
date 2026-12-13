@@ -1,16 +1,5 @@
 package net.dvmn2.dsitplugin;
 
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
-import java.util.UUID;
-import java.util.function.Predicate;
-import java.util.function.Supplier;
-
 import net.dvmn2.dsitplugin.api.PoseType;
 import net.dvmn2.dsitplugin.api.SeatOptions;
 import net.dvmn2.dsitplugin.api.SitResult;
@@ -29,7 +18,6 @@ import net.dvmn2.dsitplugin.model.SitSeat;
 import net.dvmn2.dsitplugin.storage.ToggleStore;
 import net.dvmn2.dsitplugin.util.Angles;
 import net.dvmn2.dsitplugin.util.SeatGeometry;
-import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.World;
 import org.bukkit.block.Block;
@@ -46,9 +34,22 @@ import org.bukkit.scheduler.BukkitTask;
 import org.bukkit.util.Vector;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Predicate;
+import java.util.function.Supplier;
+
 /**
  * Owns every seat on blocks, including poses (a pose is a seat with a pose type): creation, removal, validation
- * and the per-tick upkeep. Main thread only.
+ * and the per-tick upkeep. Main thread only, except the read-only lookups by entity id ({@link #getSeat(UUID)},
+ * {@link #hasSeat}, {@link #isSitting}, {@link #isPosing}), which are safe from any thread (PlaceholderAPI).
  */
 public final class SitManager {
 
@@ -85,10 +86,10 @@ public final class SitManager {
     private final SitRules rules;
     private final PoseEffects effects;
     private final Predicate<Player> isCrawling;
-    private final Map<UUID, SitSeat> byEntity = new HashMap<>();
+    private final Map<UUID, SitSeat> byEntity = new ConcurrentHashMap<>();
     private final Map<BlockKey, Set<SitSeat>> byBlock = new HashMap<>();
     private final Set<UUID> seatEntityIds = new HashSet<>();
-    private BukkitTask task;
+    private @Nullable BukkitTask task;
     private long tickCounter;
 
     public SitManager(Plugin plugin, Supplier<DSitSettings> settings, PluginKeys keys, SeatFactory factory,
@@ -163,11 +164,6 @@ public final class SitManager {
         return false;
     }
 
-    /** Returns true if the entity is a seat entity of an active seat. */
-    public boolean isTrackedSeat(UUID seatEntityId) {
-        return seatEntityIds.contains(seatEntityId);
-    }
-
     /** Seats an entity on a block or puts a player into a pose, firing the pre and post events. */
     public SitResult sit(LivingEntity entity, Block block, SeatOptions options, SitContext context) {
         PoseType pose = context.pose();
@@ -177,11 +173,13 @@ public final class SitManager {
         if (callPreStart(entity, block, pose)) {
             return SitResult.CANCELLED;
         }
-        SitSeat old = byEntity.get(entity.getUniqueId());
-        if (old != null && !stop(old, StopReason.SWITCH, false)) {
+        // What affects the current seat of the entity comes last, so a vetoed kick leaves the entity where it was.
+        // The occupants are kicked first: the entity itself may be one of them.
+        if (context.kickOccupants() && !kickOccupants(block, pose != null)) {
             return SitResult.CANCELLED;
         }
-        if (context.kickOccupants() && !kickOccupants(block, pose != null)) {
+        SitSeat old = byEntity.get(entity.getUniqueId());
+        if (old != null && !stop(old, StopReason.SWITCH, false)) {
             return SitResult.CANCELLED;
         }
         double bonus = settings.get().sit().materials().bonus(block.getBlockData());
@@ -229,7 +227,7 @@ public final class SitManager {
                 || isCrawling.test(player) || !toggles.get(ToggleType.SIT, player.getUniqueId())) {
             return SitResult.NOT_NOW;
         }
-        if (!rules.hasHeadroom(block) || !rules.isPartAllowed(block) || !rules.confirmsTopFaceHit(player, block)) {
+        if (!rules.hasHeadroom(block) || !rules.isPartAllowed(block) || !rules.isLookingAtTopFace(player, block)) {
             return SitResult.LOCATION_DENIED;
         }
         boolean kick = false;
@@ -259,7 +257,7 @@ public final class SitManager {
         effects.end(seat);
         LivingEntity entity = seat.getEntity();
         guard.run(entity, () -> {
-            seat.seatEntity().remove();
+            seat.getSeatEntity().remove();
             if (teleport && reason.movesEntity() && entity.isValid()) {
                 moveToStand(seat, entity);
             }
@@ -333,7 +331,7 @@ public final class SitManager {
 
     /** Removes seat entities that no active seat owns. */
     public void cleanupOrphans() {
-        for (World world : Bukkit.getWorlds()) {
+        for (World world : plugin.getServer().getWorlds()) {
             for (ArmorStand entity : world.getEntitiesByClass(ArmorStand.class)) {
                 removeIfOrphan(entity);
             }
@@ -395,10 +393,10 @@ public final class SitManager {
     private void relocate(SitSeat seat, Block newBlock) {
         removeFromBlock(seat);
         seat.relocate(newBlock);
-        byBlock.computeIfAbsent(seat.key(), key -> new HashSet<>()).add(seat);
+        byBlock.computeIfAbsent(seat.getKey(), key -> new HashSet<>()).add(seat);
         seat.setGraceUntilTick(tickCounter + PISTON_GRACE_TICKS);
         LivingEntity entity = seat.getEntity();
-        ArmorStand seatEntity = seat.seatEntity();
+        ArmorStand seatEntity = seat.getSeatEntity();
         Location target = seat.getSeatLocation();
         target.setYaw(seatEntity.getLocation().getYaw());
         guard.run(entity, () -> {
@@ -419,7 +417,7 @@ public final class SitManager {
 
     private void moveToStand(SitSeat seat, LivingEntity entity) {
         Location target = settings.get().getUp().returnToOrigin()
-                ? seat.getReturnLocation() : seat.standLocation().clone();
+                ? seat.getReturnLocation() : seat.getStandLocation();
         Location current = entity.getLocation();
         target.setYaw(current.getYaw());
         target.setPitch(current.getPitch());
@@ -428,22 +426,22 @@ public final class SitManager {
 
     private void register(SitSeat seat) {
         byEntity.put(seat.getEntity().getUniqueId(), seat);
-        byBlock.computeIfAbsent(seat.key(), key -> new HashSet<>()).add(seat);
-        seatEntityIds.add(seat.seatEntity().getUniqueId());
+        byBlock.computeIfAbsent(seat.getKey(), key -> new HashSet<>()).add(seat);
+        seatEntityIds.add(seat.getSeatEntity().getUniqueId());
     }
 
     private void unregister(SitSeat seat) {
         byEntity.remove(seat.getEntity().getUniqueId());
         removeFromBlock(seat);
-        seatEntityIds.remove(seat.seatEntity().getUniqueId());
+        seatEntityIds.remove(seat.getSeatEntity().getUniqueId());
     }
 
     private void removeFromBlock(SitSeat seat) {
-        Set<SitSeat> seats = byBlock.get(seat.key());
+        Set<SitSeat> seats = byBlock.get(seat.getKey());
         if (seats != null) {
             seats.remove(seat);
             if (seats.isEmpty()) {
-                byBlock.remove(seat.key());
+                byBlock.remove(seat.getKey());
             }
         }
     }
@@ -492,20 +490,24 @@ public final class SitManager {
 
     private void tick() {
         tickCounter++;
+        if (byEntity.isEmpty()) {
+            return;
+        }
         boolean validate = tickCounter % VALIDATE_INTERVAL_TICKS == 0;
         for (SitSeat seat : new ArrayList<>(byEntity.values())) {
             LivingEntity entity = seat.getEntity();
-            if (!seat.seatEntity().isValid() || !entity.isValid()) {
+            if (!seat.getSeatEntity().isValid() || !entity.isValid()) {
                 stop(seat, StopReason.PLUGIN, entity.isValid());
                 continue;
             }
             if (seat.isRotating()) {
                 rotate(seat);
             }
-            if (seat.isPose()) {
-                effects.tick(seat, tickCounter);
+            if (seat.isPose() && !effects.tick(seat, tickCounter)) {
+                stop(seat, StopReason.PLUGIN, true);
+                continue;
             }
-            if (validate && tickCounter >= seat.graceUntilTick()) {
+            if (validate && tickCounter >= seat.getGraceUntilTick()) {
                 validateBlock(seat);
             }
         }
@@ -513,9 +515,9 @@ public final class SitManager {
 
     private void rotate(SitSeat seat) {
         float yaw = seat.getEntity().getLocation().getYaw();
-        float seatYaw = seat.seatEntity().getLocation().getYaw();
+        float seatYaw = seat.getSeatEntity().getLocation().getYaw();
         if (Math.abs(Angles.wrapDegrees(yaw - seatYaw)) > ROTATION_EPSILON_DEGREES) {
-            seat.seatEntity().setRotation(yaw, 0.0f);
+            seat.getSeatEntity().setRotation(yaw, 0.0f);
         }
     }
 
@@ -524,7 +526,7 @@ public final class SitManager {
             return;
         }
         BlockData current = seat.getBlock().getBlockData();
-        if (!current.equals(seat.snapshot()) && !stop(seat, StopReason.BLOCK_BREAK, true)) {
+        if (!current.equals(seat.getSnapshot()) && !stop(seat, StopReason.BLOCK_BREAK, true)) {
             seat.setSnapshot(current);
         }
     }

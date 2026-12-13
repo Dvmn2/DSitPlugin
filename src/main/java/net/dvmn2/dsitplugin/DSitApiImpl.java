@@ -1,8 +1,5 @@
 package net.dvmn2.dsitplugin;
 
-import java.util.List;
-import java.util.UUID;
-
 import net.dvmn2.dsitplugin.api.CrawlMethod;
 import net.dvmn2.dsitplugin.api.CrawlResult;
 import net.dvmn2.dsitplugin.api.DSitApi;
@@ -19,6 +16,9 @@ import org.bukkit.block.Block;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
 import org.jetbrains.annotations.Nullable;
+
+import java.util.List;
+import java.util.UUID;
 
 /** Implementation of {@link DSitApi}, registered in the services manager. */
 final class DSitApiImpl implements DSitApi {
@@ -66,7 +66,7 @@ final class DSitApiImpl implements DSitApi {
 
     @Override
     public boolean stopSit(LivingEntity entity, boolean teleport) {
-        return sit.stopFor(entity, StopReason.PLUGIN, teleport);
+        return sit.stopFor(entity, StopReason.API, teleport);
     }
 
     @Override
@@ -107,7 +107,7 @@ final class DSitApiImpl implements DSitApi {
 
     @Override
     public boolean stopPlayerSit(Player player) {
-        return playerSit.stopAll(player, StopReason.PLUGIN);
+        return playerSit.stopAll(player, StopReason.API);
     }
 
     @Override
@@ -122,7 +122,7 @@ final class DSitApiImpl implements DSitApi {
 
     @Override
     public boolean stopCrawl(Player player) {
-        return crawl.stop(player, StopReason.PLUGIN);
+        return crawl.stop(player, StopReason.API);
     }
 
     @Override

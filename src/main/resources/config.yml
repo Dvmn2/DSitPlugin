@@ -1,34 +1,38 @@
 # DSit configuration. Reload with /dsit reload (no restart needed).
 settings:
-  # Message language: ru, en or auto (the client language, English as fallback).
+  # Message language: ru, en or auto (the client language, English as fallback). Default: auto.
   language: auto
 
   integrations:
-    # Registers %dsit_...% placeholders when PlaceholderAPI is installed.
+    # Registers %dsit_...% placeholders when PlaceholderAPI is installed (true or false). Default: true.
     placeholderapi: true
 
   get-up:
-    # Get up when taking damage.
+    # Get up when taking damage (true or false). Default: false.
     on-damage: false
-    # Get up when sneaking.
+    # Get up when sneaking (true or false). Default: true.
     on-sneak: true
-    # Return to the place where the player sat down instead of standing on top of the block.
+    # Return to the place where the player sat down instead of standing on top of the block (true or false).
+    # Default: false.
     return-to-origin: false
-    # Get up when the block under the seat is broken, burnt, exploded or replaced.
+    # Get up when the block under the seat is broken, burnt, exploded or replaced (true or false). Default: true.
     on-block-break: true
 
-  # Allow sitting in places that are normally refused (low ceiling, tall blocks).
+  # Allow sitting in places that are normally refused: low ceiling, tall blocks (true or false). Default: false.
   allow-unsafe-locations: false
-  # Allow several sitters on one block. If false, only players with dsit.kick.sit can take an occupied block.
+  # Allow several sitters on one block (true or false). If false, only players with dsit.kick.sit can take an
+  # occupied block. Default: false.
   allow-multiple-per-block: false
-  # Seat at the centre of the block. If false, the seat is where the player stands or clicked.
+  # Seat at the centre of the block (true or false). If false, the seat is where the player stands or clicked.
+  # Default: true.
   center-on-block: true
-  # Show the "press sneak to get up" hint.
+  # Show the "press sneak to get up" hint (true or false). Default: true.
   show-hints: true
 
   sit:
     # Blocks that can be sat on by right click. Entries: block, namespace:block, #tag, #namespace:tag.
-    # Optional seat height bonus and block state: "name;0.1", "name[half=bottom]", "name[half=bottom];0.1".
+    # Optional seat height bonus (-2.0..2.0 blocks) and block state: "name;0.1", "name[half=bottom]",
+    # "name[half=bottom];0.1". Default: stairs, slabs, wool carpets, moss carpets and snow.
     materials:
       - "#stairs"
       - "#slabs"
@@ -36,67 +40,76 @@ settings:
       - moss_carpet
       - pale_moss_carpet
       - snow
-    # Only the lower half of slabs and stairs can be sat on by click.
+    # Only the lower half of slabs and stairs can be sat on by click (true or false). Default: true.
     bottom-part-only: true
-    # Sit by click only with an empty main hand.
+    # Sit by click only with an empty main hand (true or false). Default: true.
     empty-hand-only: true
-    # Maximum distance to the block centre, blocks. 0 disables the limit.
+    # Maximum distance to the block centre, blocks: 0.0..64.0, 0 disables the limit. Default: 0.0.
     max-distance-blocks: 0.0
-    # Initial value of the personal switch for players who never changed it.
+    # Initial value of the personal switch for players who never changed it (true or false). Default: true.
     default-enabled: true
 
   playersit:
+    # Allow sitting on real players (true or false). Default: true.
     allow-players: true
+    # Allow sitting on NPCs, that is, players created by other plugins (true or false). Default: true.
     allow-npcs: true
-    # Maximum number of players in one stack. 0 disables the limit.
+    # Maximum number of players in one stack: 0..64, 0 disables the limit. Default: 0.
     max-stack: 0
-    # Sneaking throws riders off.
+    # Sneaking throws riders off (true or false). Default: true.
     sneak-ejects: true
-    # When getting up, return to the bottom of the stack instead of staying where the rider is.
+    # When getting up, return to the bottom of the stack instead of staying where the rider is (true or false).
+    # Default: false.
     return-to-bottom: false
+    # Sit on a player only with an empty main hand (true or false). Default: true.
     empty-hand-only: true
-    # Maximum distance between the players, blocks. 0 disables the limit.
+    # Maximum distance between the players, blocks: 0.0..64.0, 0 disables the limit. Default: 0.0.
     max-distance-blocks: 0.0
+    # Initial value of the personal switch for players who never changed it (true or false). Default: true.
     default-enabled: true
-    # Refuse sitting on players while gliding with an elytra.
+    # Refuse sitting on players while gliding with an elytra (true or false). Default: false.
     disable-while-gliding: false
 
   crawl:
-    # Sneaking stops the crawl.
+    # Sneaking stops the crawl (true or false). Default: true.
     get-up-on-sneak: true
-    # Start crawling by sneaking in front of a one-block-high passage.
+    # Start crawling by sneaking in front of a one-block-high passage (true or false). Default: true.
     corridor: true
-    # Start crawling by sneaking twice quickly while looking down.
+    # Start crawling by sneaking twice quickly while looking down (true or false). Default: false.
     double-sneak: false
-    # Minimum pitch for the double sneak, degrees (90 is straight down).
+    # Minimum pitch for the double sneak, degrees: 0..90 (90 is straight down). Default: 75.
     double-sneak-pitch-degrees: 75
-    # Maximum time between the two sneaks, milliseconds.
+    # Maximum time between the two sneaks, milliseconds: 50..5000. Default: 400.
     double-sneak-window-ms: 400
+    # Initial value of the personal switch for players who never changed it (true or false). Default: true.
     default-enabled: true
-    # Diagnostics: show the client-side ceiling shulker instead of hiding it (turn on hitboxes with F3+B).
+    # Diagnostics: show the client-side ceiling shulker instead of hiding it, turn on hitboxes with F3+B
+    # (true or false). Default: false.
     debug-show-ceiling: false
 
   pose:
-    # Allow clicking, hitting and shooting while in a pose.
+    # Allow clicking, hitting and shooting while in a pose (true or false). Default: false.
     allow-interaction: false
-    # Reset the "time since last rest" statistic when lying down (delays phantoms).
+    # Reset the "time since last rest" statistic when lying down, which delays phantoms (true or false).
+    # Default: true.
     reset-rest: true
-    # Play snoring sounds while lying.
+    # Play snoring sounds while lying (true or false). Default: false.
     snoring-sounds: false
-    # Snore only at night.
+    # Snore only at night (true or false). Default: true.
     snoring-night-only: true
-    # Players lying down do not prevent the night from being skipped.
+    # Players lying down do not prevent the night from being skipped (true or false). Default: true.
     skip-night: true
-    # Give nausea after the spin pose ends.
+    # Give nausea after the spin pose ends (true or false). Default: false.
     spin-nausea: false
 
-  # Worlds (by name) where the plugin is disabled.
+  # Worlds (by name) where the plugin is disabled. Default: none.
   world-blacklist: []
-  # If not empty, the plugin works only in these worlds.
+  # If not empty, the plugin works only in these worlds. Default: none.
   world-whitelist: []
-  # Blocks that can never be sat on (same entry format as sit.materials, bonus is ignored).
+  # Blocks that can never be sat on, same entry format as sit.materials (the bonus is ignored). Default: none.
   material-blacklist: []
   # Commands (without slash) that are refused while sitting. Namespaces such as "minecraft:" are ignored.
+  # Default: skin, nick.
   command-blacklist:
     - skin
     - nick

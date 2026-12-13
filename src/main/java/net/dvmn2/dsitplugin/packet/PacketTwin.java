@@ -1,14 +1,5 @@
 package net.dvmn2.dsitplugin.packet;
 
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Objects;
-import java.util.Optional;
-import java.util.UUID;
-import java.util.function.Supplier;
-
 import com.destroystokyo.paper.ClientOption;
 import com.destroystokyo.paper.profile.ProfileProperty;
 import com.github.retrooper.packetevents.protocol.attribute.Attributes;
@@ -58,6 +49,15 @@ import org.bukkit.plugin.Plugin;
 import org.bukkit.potion.PotionEffectType;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.function.Supplier;
+
 /**
  * The copy of a posing player that exists only in packets. The real player stays on the server in a seat, is
  * hidden from the viewers and replaced by this twin in the pose. This class is only loaded when PacketEvents is
@@ -95,6 +95,9 @@ final class PacketTwin implements Twin {
     private static final long POSE_RESEND_SECOND_TICKS = 3L;
     private static final long RESEND_SECOND_TICKS = 4L;
     private static final double CHUNK_BLOCKS = 16.0;
+    // Viewers and the appearance (equipment, skin layers, invisibility) change rarely, so they are checked every
+    // few ticks. The rotation and the position resends stay per tick.
+    private static final long SLOW_UPDATE_INTERVAL_TICKS = 5L;
 
     private final Plugin plugin;
     private final Player player;
@@ -119,6 +122,7 @@ final class PacketTwin implements Twin {
     private final Map<UUID, Long> shown = new HashMap<>();
     private final ItemStack[] lastEquipment = new ItemStack[6];
     private long clock;
+    private long lastShownClock;
     private int lastHeadStep = Integer.MIN_VALUE;
     private int lastPitchStep = Integer.MIN_VALUE;
     private int lastSkinParts = -1;
@@ -149,6 +153,11 @@ final class PacketTwin implements Twin {
         bedData.setPart(Bed.Part.HEAD);
         bedData.setFacing(direction.getOppositeFace());
         this.lastInvisible = player.hasPotionEffect(PotionEffectType.INVISIBILITY);
+        this.lastSkinParts = skinParts();
+        ItemStack[] items = currentItems(player.getInventory());
+        for (int i = 0; i < items.length; i++) {
+            lastEquipment[i] = items[i] == null ? null : items[i].clone();
+        }
         syncViewers();
     }
 
@@ -158,9 +167,14 @@ final class PacketTwin implements Twin {
             return;
         }
         clock++;
-        syncViewers();
+        boolean slowUpdate = clock % SLOW_UPDATE_INTERVAL_TICKS == 0;
+        if (slowUpdate) {
+            syncViewers();
+        }
         updateRotation();
-        updateAppearance();
+        if (slowUpdate) {
+            updateAppearance();
+        }
         resendPositions();
     }
 
@@ -269,6 +283,7 @@ final class PacketTwin implements Twin {
             viewer.hideEntity(plugin, player);
         }
         shown.put(viewer.getUniqueId(), clock);
+        lastShownClock = clock;
     }
 
     private void hide(Player viewer) {
@@ -444,7 +459,7 @@ final class PacketTwin implements Twin {
      * entity was put on its vehicle.
      */
     private void resendPositions() {
-        if (!isSleeping()) {
+        if (!isSleeping() || clock - lastShownClock > RESEND_SECOND_TICKS) {
             return;
         }
         for (Map.Entry<UUID, Long> entry : shown.entrySet()) {

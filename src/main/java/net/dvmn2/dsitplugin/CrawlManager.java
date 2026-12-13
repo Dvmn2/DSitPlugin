@@ -1,11 +1,5 @@
 package net.dvmn2.dsitplugin;
 
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.Map;
-import java.util.UUID;
-import java.util.function.Supplier;
-
 import net.dvmn2.dsitplugin.api.CrawlMethod;
 import net.dvmn2.dsitplugin.api.CrawlResult;
 import net.dvmn2.dsitplugin.api.StopReason;
@@ -18,7 +12,6 @@ import net.dvmn2.dsitplugin.model.CrawlState;
 import net.dvmn2.dsitplugin.storage.ToggleStore;
 import net.dvmn2.dsitplugin.util.CorridorProbe;
 import net.dvmn2.dsitplugin.util.CrawlGeometry;
-import org.bukkit.Bukkit;
 import org.bukkit.GameMode;
 import org.bukkit.Location;
 import org.bukkit.block.Block;
@@ -27,9 +20,17 @@ import org.bukkit.entity.Player;
 import org.bukkit.plugin.Plugin;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Supplier;
+
 /**
  * Owns crawling players. A crawl keeps the swimming pose with a client-side ceiling above the player's head, so
- * the client does not stand up. The ceiling never exists on the server. Main thread only.
+ * the client does not stand up. The ceiling never exists on the server. Main thread only, except
+ * {@link #isCrawling(UUID)}, which is safe from any thread (PlaceholderAPI).
  */
 public final class CrawlManager {
 
@@ -41,7 +42,7 @@ public final class CrawlManager {
     private final ToggleStore toggles;
     private final WorldRules worldRules;
     private final CeilingRenderer ceiling;
-    private final Map<UUID, CrawlState> states = new HashMap<>();
+    private final Map<UUID, CrawlState> states = new ConcurrentHashMap<>();
     private final Map<UUID, Long> lastSneakNanos = new HashMap<>();
 
     public CrawlManager(Plugin plugin, Supplier<DSitSettings> settings, ToggleStore toggles, WorldRules worldRules,
@@ -56,7 +57,7 @@ public final class CrawlManager {
     /** Stops every crawl. */
     public void shutdown() {
         for (UUID id : new ArrayList<>(states.keySet())) {
-            Player player = Bukkit.getPlayer(id);
+            Player player = plugin.getServer().getPlayer(id);
             if (player != null) {
                 stop(player, StopReason.PLUGIN);
             }
@@ -127,7 +128,7 @@ public final class CrawlManager {
         if (pre.isCancelled()) {
             return CrawlResult.CANCELLED;
         }
-        CrawlState state = new CrawlState(player.getUniqueId(), method, System.currentTimeMillis());
+        CrawlState state = new CrawlState(player.getUniqueId(), method);
         states.put(player.getUniqueId(), state);
         player.setSwimming(true);
         ceiling.update(player, player.getLocation(), CrawlGeometry.scaleOf(player));
@@ -172,17 +173,17 @@ public final class CrawlManager {
             return;
         }
         ceiling.update(player, to, CrawlGeometry.scaleOf(player));
-        if (state.isArmed() && state.method() == CrawlMethod.CORRIDOR) {
+        if (state.isArmed() && state.getMethod() == CrawlMethod.CORRIDOR) {
             trackCorridor(player, state, to);
         }
     }
 
     private void arm(CrawlState state) {
-        if (states.get(state.player()) != state) {
+        if (states.get(state.getPlayer()) != state) {
             return;
         }
         state.arm();
-        Player player = Bukkit.getPlayer(state.player());
+        Player player = plugin.getServer().getPlayer(state.getPlayer());
         if (player != null && isBadEnvironment(player)) {
             stop(player, StopReason.ENVIRONMENT);
         }
