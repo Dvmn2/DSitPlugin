@@ -1,6 +1,7 @@
 package net.dvmn2.dsitplugin.api;
 
 import org.bukkit.block.Block;
+import org.bukkit.entity.Interaction;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
 import org.jetbrains.annotations.Nullable;
@@ -47,7 +48,7 @@ public interface DSitApi {
      * Removes the seat of an entity.
      *
      * @param teleport true to move the entity to the stand-up position
-     * @return false only if a listener cancelled the stop
+     * @return false if a listener cancelled the stop, or the entity is grabbed (use {@link #release})
      */
     boolean stopSit(LivingEntity entity, boolean teleport);
 
@@ -102,6 +103,33 @@ public interface DSitApi {
      * @return false only if a listener cancelled the stop
      */
     boolean stopCrawl(Player player);
+
+    // ---------- Grab ----------
+
+    /** Returns true if the player is held in a pose by a grab anchor. */
+    boolean isGrabbed(Player player);
+
+    /** Returns the anchor entity the grabbed player follows, or null if the player is not grabbed. */
+    @Nullable Interaction getGrabAnchor(Player player);
+
+    /**
+     * Holds a player in a pose. The player cannot get up and follows an invisible {@link Interaction} anchor
+     * spawned at the player's feet; the anchor is moved by commands or other plugins, not by DSit. The grab ends
+     * when the anchor is removed, on {@link #release}, death or disconnect. Whatever the player was doing
+     * (sitting, a pose, a stack, crawling) is ended first. Other ways of getting up, such as sneaking,
+     * teleports and {@link #stopSit}, are ignored while the grab lasts.
+     *
+     * @return SUCCESS, CANCELLED (a pre event was cancelled), UNAVAILABLE (PacketEvents is not installed),
+     *         INVALID_TARGET or FAILED
+     */
+    GrabResult grab(Player player, PoseType type);
+
+    /**
+     * Releases a grabbed player and removes the anchor.
+     *
+     * @return true if the player was grabbed
+     */
+    boolean release(Player player);
 
     // ---------- Toggles ----------
 

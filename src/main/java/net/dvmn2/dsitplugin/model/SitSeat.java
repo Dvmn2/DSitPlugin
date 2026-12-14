@@ -6,10 +6,15 @@ import org.bukkit.Location;
 import org.bukkit.block.Block;
 import org.bukkit.block.data.BlockData;
 import org.bukkit.entity.ArmorStand;
+import org.bukkit.entity.Interaction;
 import org.bukkit.entity.LivingEntity;
 import org.jetbrains.annotations.Nullable;
 
-/** A seat on a block: the sitting entity, the invisible seat entity and the geometry. Main thread only. */
+/**
+ * A seat on a block: the sitting entity, the invisible seat entity and the geometry. A seat with an anchor is
+ * locked (a grab): the seat entity rides the anchor instead of staying on a block, and the seat can be ended only
+ * by reasons for which {@code StopReason#releasesGrab()} is true. Main thread only.
+ */
 public final class SitSeat implements Seat {
 
     private final LivingEntity entity;
@@ -18,6 +23,7 @@ public final class SitSeat implements Seat {
     private final long createdMillis;
     private final boolean rotating;
     private final @Nullable PoseType poseType;
+    private final @Nullable Interaction anchor;
     private Block block;
     private BlockKey key;
     private BlockData snapshot;
@@ -28,7 +34,7 @@ public final class SitSeat implements Seat {
 
     public SitSeat(LivingEntity entity, ArmorStand seatEntity, Block block, Location seatLocation,
                    Location standLocation, Location returnLocation, boolean rotating, long createdMillis,
-                   @Nullable PoseType poseType) {
+                   @Nullable PoseType poseType, @Nullable Interaction anchor) {
         this.entity = entity;
         this.seatEntity = seatEntity;
         this.block = block;
@@ -40,6 +46,7 @@ public final class SitSeat implements Seat {
         this.rotating = rotating;
         this.createdMillis = createdMillis;
         this.poseType = poseType;
+        this.anchor = anchor;
     }
 
     @Override
@@ -47,14 +54,16 @@ public final class SitSeat implements Seat {
         return entity;
     }
 
+    /** Returns the block the entity sits on; for a locked seat, the block the seat entity is in now. */
     @Override
     public Block getBlock() {
-        return block;
+        return anchor == null ? block : seatEntity.getLocation().getBlock();
     }
 
+    /** Returns the point the entity is attached to; for a locked seat, where the seat entity is now. */
     @Override
     public Location getSeatLocation() {
-        return seatLocation.clone();
+        return anchor == null ? seatLocation.clone() : seatEntity.getLocation();
     }
 
     @Override
@@ -84,6 +93,16 @@ public final class SitSeat implements Seat {
 
     public void setPoseState(@Nullable PoseState poseState) {
         this.poseState = poseState;
+    }
+
+    /** Returns true if the seat belongs to a grab: it follows an anchor and ignores the usual ways of getting up. */
+    public boolean isLocked() {
+        return anchor != null;
+    }
+
+    /** Returns the anchor of a locked seat, or null for a seat on a block. */
+    public @Nullable Interaction getAnchor() {
+        return anchor;
     }
 
     public ArmorStand getSeatEntity() {

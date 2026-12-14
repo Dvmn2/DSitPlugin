@@ -2,6 +2,7 @@ package net.dvmn2.dsitplugin.command;
 
 import com.mojang.brigadier.Command;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
+import com.mojang.brigadier.builder.RequiredArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.brigadier.tree.LiteralCommandNode;
@@ -12,10 +13,12 @@ import io.papermc.paper.command.brigadier.argument.resolvers.selector.PlayerSele
 import net.dvmn2.dsitplugin.CrawlManager;
 import net.dvmn2.dsitplugin.DSitPlugin;
 import net.dvmn2.dsitplugin.DSitSettings;
+import net.dvmn2.dsitplugin.GrabManager;
 import net.dvmn2.dsitplugin.Lang;
 import net.dvmn2.dsitplugin.Permissions;
 import net.dvmn2.dsitplugin.SitManager;
 import net.dvmn2.dsitplugin.api.CrawlResult;
+import net.dvmn2.dsitplugin.api.GrabResult;
 import net.dvmn2.dsitplugin.api.PoseType;
 import net.dvmn2.dsitplugin.api.SitResult;
 import net.dvmn2.dsitplugin.api.ToggleType;
@@ -25,6 +28,7 @@ import org.bukkit.entity.Player;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
+import java.util.Locale;
 import java.util.function.Supplier;
 
 /**
@@ -42,28 +46,33 @@ import java.util.function.Supplier;
  * /dcrawl                                        start or stop crawling        dsit.crawl
  * /dcrawl toggle [on|off]                        automatic crawling            dsit.crawl.toggle
  * /dcrawl toggle &lt;targets&gt; [on|off]               same, for other players       dsit.toggle.others
+ * /dgrab &lt;targets&gt; &lt;lay|legsup|bellyflop|spin&gt;  hold players in a pose        dsit.grab
+ * /dgrab release &lt;targets&gt;                      release grabbed players       dsit.grab
  * </pre>
  * Short aliases: {@code /sit}, {@code /lay}, {@code /layback}, {@code /legsup}, {@code /bellyflop},
- * {@code /spin}, {@code /crawl}.
+ * {@code /spin}, {@code /crawl}, {@code /grab}.
  */
 public final class DSitCommand {
 
     private static final String ARG_TARGETS = "targets";
     private static final String SUBCOMMAND_ON = "on";
     private static final String SUBCOMMAND_OFF = "off";
+    private static final String SUBCOMMAND_RELEASE = "release";
 
     private final DSitPlugin plugin;
     private final Supplier<DSitSettings> settings;
     private final SitManager sit;
     private final CrawlManager crawl;
+    private final GrabManager grabs;
     private final ToggleStore toggles;
 
     public DSitCommand(DSitPlugin plugin, Supplier<DSitSettings> settings, SitManager sit, CrawlManager crawl,
-                       ToggleStore toggles) {
+                       GrabManager grabs, ToggleStore toggles) {
         this.plugin = plugin;
         this.settings = settings;
         this.sit = sit;
         this.crawl = crawl;
+        this.grabs = grabs;
         this.toggles = toggles;
     }
 
@@ -109,6 +118,21 @@ public final class DSitCommand {
                         || has(src, Permissions.TOGGLE_OTHERS))
                 .executes(this::runCrawl)
                 .then(toggleNode("toggle", ToggleType.CRAWL, Permissions.CRAWL_TOGGLE))
+                .build();
+    }
+
+    /** Builds {@code /dgrab}. */
+    public LiteralCommandNode<CommandSourceStack> createGrab() {
+        RequiredArgumentBuilder<CommandSourceStack, PlayerSelectorArgumentResolver> targets =
+                Commands.argument(ARG_TARGETS, ArgumentTypes.players());
+        for (PoseType type : PoseType.values()) {
+            targets.then(Commands.literal(literalOf(type)).executes(ctx -> runGrab(ctx, type)));
+        }
+        return Commands.literal("dgrab")
+                .requires(src -> has(src, Permissions.GRAB))
+                .then(Commands.literal(SUBCOMMAND_RELEASE)
+                        .then(Commands.argument(ARG_TARGETS, ArgumentTypes.players()).executes(this::runRelease)))
+                .then(targets)
                 .build();
     }
 
@@ -184,6 +208,63 @@ public final class DSitCommand {
             return 0;
         }
         return Command.SINGLE_SUCCESS;
+    }
+
+    private int runGrab(CommandContext<CommandSourceStack> ctx, PoseType type) {
+        CommandSender sender = ctx.getSource().getSender();
+        if (!plugin.arePosesAvailable()) {
+            Lang.send(sender, Lang.Key.ERROR_POSES_UNAVAILABLE);
+            return 0;
+        }
+        List<Player> targets = resolveTargets(ctx);
+        if (targets.isEmpty()) {
+            Lang.send(sender, Lang.Key.ERROR_NO_TARGETS);
+            return 0;
+        }
+        int done = 0;
+        for (Player target : targets) {
+            GrabResult result = grabs.grab(target, type);
+            if (result == GrabResult.SUCCESS) {
+                done++;
+                Lang.send(sender, Lang.Key.GRAB_DONE, Lang.text("player", target.getName()),
+                        Lang.text("pose", literalOf(type)));
+            } else {
+                Lang.send(sender, Lang.Key.GRAB_FAILED, Lang.text("player", target.getName()));
+            }
+        }
+        return done;
+    }
+
+    private int runRelease(CommandContext<CommandSourceStack> ctx) {
+        CommandSender sender = ctx.getSource().getSender();
+        List<Player> targets = resolveTargets(ctx);
+        if (targets.isEmpty()) {
+            Lang.send(sender, Lang.Key.ERROR_NO_TARGETS);
+            return 0;
+        }
+        int done = 0;
+        for (Player target : targets) {
+            if (grabs.release(target)) {
+                done++;
+                Lang.send(sender, Lang.Key.GRAB_RELEASED, Lang.text("player", target.getName()));
+            } else {
+                Lang.send(sender, Lang.Key.GRAB_NOT_HELD, Lang.text("player", target.getName()));
+            }
+        }
+        return done;
+    }
+
+    private static List<Player> resolveTargets(CommandContext<CommandSourceStack> ctx) {
+        try {
+            return ctx.getArgument(ARG_TARGETS, PlayerSelectorArgumentResolver.class).resolve(ctx.getSource());
+        } catch (CommandSyntaxException ex) {
+            return List.of();
+        }
+    }
+
+    /** The command word of a pose: the enum name in lower case without underscores. */
+    private static String literalOf(PoseType type) {
+        return type.name().replace("_", "").toLowerCase(Locale.ROOT);
     }
 
     private int runReload(CommandContext<CommandSourceStack> ctx) {

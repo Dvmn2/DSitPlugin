@@ -9,6 +9,7 @@ Paper plugin that lets players sit on stairs, slabs and carpets, sit on each oth
 - Sit on other players. Stacks of several players are supported, with an optional size limit.
 - Lie down, lie with the legs up, lie face down or spin with `/lay`, `/legsup`, `/bellyflop` and `/spin` (needs PacketEvents).
 - Crawl with `/crawl`, automatically when sneaking in front of a one-block-high passage, or by sneaking twice while looking down.
+- Hold a player in a pose with `/grab` (administrators): the player cannot get up and follows an invisible anchor entity until it is removed.
 - Per-player switches for each feature.
 - Command blacklist while sitting, world blacklist and whitelist.
 - PlaceholderAPI placeholders and a developer API with events.
@@ -42,6 +43,8 @@ Paper plugin that lets players sit on stairs, slabs and carpets, sit on each oth
 | `/dcrawl`, `/crawl` | `dsit.crawl` | Start or stop crawling |
 | `/dcrawl toggle [on\|off]` | `dsit.crawl.toggle` | Switch automatic crawling for yourself |
 | `/dcrawl toggle <targets> [on\|off]` | `dsit.toggle.others` | Same, for other players |
+| `/dgrab`, `/grab` `<targets> <lay\|legsup\|bellyflop\|spin>` | `dsit.grab` | Hold players in a pose at an invisible anchor (an `Interaction` entity) spawned at their feet |
+| `/dgrab release <targets>` | `dsit.grab` | Release grabbed players |
 
 Without `on` or `off` the switch is inverted.
 
@@ -66,9 +69,10 @@ Without `on` or `off` the switch is inverted.
 | `dsit.bypass.command` | nobody | Use blacklisted commands while sitting |
 | `dsit.bypass.world` | nobody | Ignore the world blacklist and whitelist |
 | `dsit.bypass` | nobody | Both bypass permissions |
+| `dsit.grab` | op | Use `/dgrab` |
 | `dsit.reload` | op | Use `/dsit reload` |
 | `dsit.toggle.others` | op | Switch the personal toggles of other players |
-| `dsit.admin` | op | `dsit.reload`, `dsit.toggle.others`, `dsit.kick.sit`, `dsit.kick.pose`; does not include bypass |
+| `dsit.admin` | op | `dsit.reload`, `dsit.grab`, `dsit.toggle.others`, `dsit.kick.sit`, `dsit.kick.pose`; does not include bypass |
 
 ## Configuration
 
@@ -154,6 +158,7 @@ None.
 - **A command is refused while sitting.** It is in `settings.command-blacklist`; give `dsit.bypass.command` or remove it.
 - **Crawling does not start automatically.** The player needs `dsit.crawl.sneak`, `settings.crawl.corridor` or `settings.crawl.double-sneak`, the personal switch on, and must stand on the ground.
 - **"Poses are unavailable".** Install the PacketEvents plugin (the Spigot/Paper build) and restart the server.
+- **A grabbed player cannot get up.** That is the point of `/grab`: release with `/grab release <player>` or remove the anchor, for example `/kill @e[type=interaction,limit=1,sort=nearest]`. The anchor does not move by itself; move it with `/tp` or another plugin that keeps passengers.
 - **Poses look wrong or the console shows packet errors.** Update PacketEvents to the latest release for your Minecraft version.
 - **Console warnings about the config.** An invalid value was replaced by its default; the message names the key.
 

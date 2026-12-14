@@ -3,6 +3,7 @@ package net.dvmn2.dsitplugin;
 import net.dvmn2.dsitplugin.api.CrawlMethod;
 import net.dvmn2.dsitplugin.api.CrawlResult;
 import net.dvmn2.dsitplugin.api.DSitApi;
+import net.dvmn2.dsitplugin.api.GrabResult;
 import net.dvmn2.dsitplugin.api.PlayerSitResult;
 import net.dvmn2.dsitplugin.api.PoseType;
 import net.dvmn2.dsitplugin.api.Seat;
@@ -13,6 +14,7 @@ import net.dvmn2.dsitplugin.api.ToggleType;
 import net.dvmn2.dsitplugin.model.SitSeat;
 import net.dvmn2.dsitplugin.storage.ToggleStore;
 import org.bukkit.block.Block;
+import org.bukkit.entity.Interaction;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
 import org.jetbrains.annotations.Nullable;
@@ -26,14 +28,16 @@ final class DSitApiImpl implements DSitApi {
     private final SitManager sit;
     private final PlayerSitManager playerSit;
     private final CrawlManager crawl;
+    private final GrabManager grab;
     private final ToggleStore toggles;
     private final PoseEffects poseEffects;
 
-    DSitApiImpl(SitManager sit, PlayerSitManager playerSit, CrawlManager crawl, ToggleStore toggles,
-                PoseEffects poseEffects) {
+    DSitApiImpl(SitManager sit, PlayerSitManager playerSit, CrawlManager crawl, GrabManager grab,
+                ToggleStore toggles, PoseEffects poseEffects) {
         this.sit = sit;
         this.playerSit = playerSit;
         this.crawl = crawl;
+        this.grab = grab;
         this.toggles = toggles;
         this.poseEffects = poseEffects;
     }
@@ -123,6 +127,26 @@ final class DSitApiImpl implements DSitApi {
     @Override
     public boolean stopCrawl(Player player) {
         return crawl.stop(player, StopReason.API);
+    }
+
+    @Override
+    public boolean isGrabbed(Player player) {
+        return grab.isGrabbed(player.getUniqueId());
+    }
+
+    @Override
+    public @Nullable Interaction getGrabAnchor(Player player) {
+        return grab.getAnchor(player.getUniqueId());
+    }
+
+    @Override
+    public GrabResult grab(Player player, PoseType type) {
+        return grab.grab(player, type);
+    }
+
+    @Override
+    public boolean release(Player player) {
+        return grab.release(player);
     }
 
     @Override

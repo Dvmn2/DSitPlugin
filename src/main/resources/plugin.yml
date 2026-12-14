@@ -62,6 +62,9 @@ permissions:
     children:
       dsit.bypass.command: true
       dsit.bypass.world: true
+  dsit.grab:
+    description: Use /dgrab to hold players in a pose
+    default: op
   dsit.reload:
     description: Reload the configuration
     default: op
@@ -73,6 +76,7 @@ permissions:
     default: op
     children:
       dsit.reload: true
+      dsit.grab: true
       dsit.toggle.others: true
       dsit.kick.sit: true
       dsit.kick.pose: true

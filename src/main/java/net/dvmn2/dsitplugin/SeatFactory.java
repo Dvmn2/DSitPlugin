@@ -1,5 +1,6 @@
 package net.dvmn2.dsitplugin;
 
+import net.dvmn2.dsitplugin.util.SeatGeometry;
 import org.bukkit.Location;
 import org.bukkit.World;
 import org.bukkit.attribute.Attribute;
@@ -19,6 +20,14 @@ public final class SeatFactory {
     public static final float SPACER_BOX_WIDTH_BLOCKS = 0.1f;
     /** Hitbox height of spacer entities, blocks. The rider attaches at the top of the box. */
     public static final float SPACER_BOX_HEIGHT_BLOCKS = 0.05f;
+
+    /** Hitbox width of grab anchors, blocks. */
+    public static final float ANCHOR_BOX_WIDTH_BLOCKS = 0.1f;
+    /**
+     * Hitbox height of grab anchors, blocks. A seat entity mounted on the anchor sits at the top of the hitbox, so
+     * this equals the seat alignment: the pose then rests exactly on the anchor position.
+     */
+    public static final float ANCHOR_BOX_HEIGHT_BLOCKS = (float) SeatGeometry.ALIGN_BLOCKS;
 
     private static final double MIN_MAX_HEALTH = 1.0;
 
@@ -72,6 +81,30 @@ public final class SeatFactory {
             spawned.setSilent(true);
             spawned.setPersistent(false);
             keys.mark(spawned, PluginKeys.Role.SPACER);
+        });
+        return entity.isValid() ? entity : null;
+    }
+
+    /**
+     * Spawns the anchor of a grab at a location. An external mover (a command, a datapack, another plugin) moves
+     * it, and the grabbed player follows.
+     *
+     * @return the entity, or null if spawning was refused
+     */
+    public @Nullable Interaction spawnAnchor(Location location) {
+        World world = location.getWorld();
+        if (world == null) {
+            return null;
+        }
+        Interaction entity = world.spawn(location, Interaction.class, spawned -> {
+            spawned.setInteractionWidth(ANCHOR_BOX_WIDTH_BLOCKS);
+            spawned.setInteractionHeight(ANCHOR_BOX_HEIGHT_BLOCKS);
+            spawned.setResponsive(false);
+            spawned.setGravity(false);
+            spawned.setInvulnerable(true);
+            spawned.setSilent(true);
+            spawned.setPersistent(false);
+            keys.mark(spawned, PluginKeys.Role.ANCHOR);
         });
         return entity.isValid() ? entity : null;
     }

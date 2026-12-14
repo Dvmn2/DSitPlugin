@@ -95,6 +95,10 @@ final class PacketTwin implements Twin {
     private static final long POSE_RESEND_SECOND_TICKS = 3L;
     private static final long RESEND_SECOND_TICKS = 4L;
     private static final double CHUNK_BLOCKS = 16.0;
+    private static final int CHUNK_SHIFT = 4;
+    // The fake bed of a lying twin must stay in a chunk the viewer has loaded, so a twin that moved farther than
+    // this from its bed column is shown again around a new bed. Blocks.
+    private static final double BED_REBASE_DISTANCE_BLOCKS = 8.0;
     // Viewers and the appearance (equipment, skin layers, invisibility) change rarely, so they are checked every
     // few ticks. The rotation and the position resends stay per tick.
     private static final long SLOW_UPDATE_INTERVAL_TICKS = 5L;
@@ -107,8 +111,8 @@ final class PacketTwin implements Twin {
     private final BlockFace direction;
     private final boolean glowing;
     private final double scale;
-    private final double twinY;
-    private final double vehicleY;
+    private double twinY;
+    private double vehicleY;
     private final float bodyYaw;
     private final float vehicleYaw;
     private final float headReferenceYaw;
@@ -117,10 +121,10 @@ final class PacketTwin implements Twin {
     private final UUID twinUuid = UUID.randomUUID();
     private final int vehicleId = SpigotReflectionUtil.generateEntityId();
     private final UUID vehicleUuid = UUID.randomUUID();
-    private final Location bedLocation;
     private final Bed bedData;
     private final Map<UUID, Long> shown = new HashMap<>();
     private final ItemStack[] lastEquipment = new ItemStack[6];
+    private Location bedLocation;
     private long clock;
     private long lastShownClock;
     private int lastHeadStep = Integer.MIN_VALUE;
@@ -148,7 +152,7 @@ final class PacketTwin implements Twin {
         this.headReferenceYaw = type == PoseType.LEGS_UP ? vehicleYaw : bodyYaw;
         double radius = world.getSimulationDistance() * CHUNK_BLOCKS;
         this.radiusSquared = radius * radius;
-        this.bedLocation = new Location(world, Math.floor(spec.x()), world.getMinHeight(), Math.floor(spec.z()));
+        this.bedLocation = bedColumnOf(spec.x(), spec.z());
         this.bedData = (Bed) Material.WHITE_BED.createBlockData();
         bedData.setPart(Bed.Part.HEAD);
         bedData.setFacing(direction.getOppositeFace());
@@ -176,6 +180,31 @@ final class PacketTwin implements Twin {
             updateAppearance();
         }
         resendPositions();
+    }
+
+    @Override
+    public void moveTo(double x, double baseY, double z) {
+        if (destroyed || (x == seatLocation.getX() && baseY == seatLocation.getY() && z == seatLocation.getZ())) {
+            return;
+        }
+        seatLocation.setX(x);
+        seatLocation.setY(baseY);
+        seatLocation.setZ(z);
+        twinY = twinHeight(baseY);
+        vehicleY = twinY;
+        if (isSleeping() && isFarFromBed()) {
+            rebase();
+            return;
+        }
+        for (UUID id : shown.keySet()) {
+            Player viewer = Bukkit.getPlayer(id);
+            if (viewer != null) {
+                sendPosition(viewer);
+            }
+        }
+        // A teleport does not carry the head angle, so the next tick sends it again.
+        lastHeadStep = Integer.MIN_VALUE;
+        lastPitchStep = Integer.MIN_VALUE;
     }
 
     @Override
@@ -209,6 +238,29 @@ final class PacketTwin implements Twin {
             case BELLYFLOP -> base + (BELLYFLOP_OFFSET_BLOCKS + FLOOR_CORRECTION_BLOCKS) * scale;
             case SPIN -> base;
         };
+    }
+
+    private Location bedColumnOf(double x, double z) {
+        return new Location(world, Math.floor(x), world.getMinHeight(), Math.floor(z));
+    }
+
+    private boolean isFarFromBed() {
+        double dx = seatLocation.getX() - (bedLocation.getX() + 0.5);
+        double dz = seatLocation.getZ() - (bedLocation.getZ() + 0.5);
+        return dx * dx + dz * dz > BED_REBASE_DISTANCE_BLOCKS * BED_REBASE_DISTANCE_BLOCKS;
+    }
+
+    /** Hides the twin from everyone, puts the bed under the new position and shows the twin again. */
+    private void rebase() {
+        for (UUID id : new ArrayList<>(shown.keySet())) {
+            Player viewer = Bukkit.getPlayer(id);
+            if (viewer != null) {
+                hide(viewer);
+            }
+        }
+        shown.clear();
+        bedLocation = bedColumnOf(seatLocation.getX(), seatLocation.getZ());
+        syncViewers();
     }
 
     private static float vehicleYawOf(BlockFace face) {
@@ -294,12 +346,17 @@ final class PacketTwin implements Twin {
         } else {
             Packets.send(viewer, new WrapperPlayServerDestroyEntities(twinId));
         }
-        if (isSleeping() && viewer.getWorld().equals(world)) {
+        if (isSleeping() && viewer.getWorld().equals(world) && isBedChunkLoaded()) {
             viewer.sendBlockChange(bedLocation, bedLocation.getBlock().getBlockData());
         }
         if (!viewer.equals(player)) {
             viewer.showEntity(plugin, player);
         }
+    }
+
+    /** Reading a block of an unloaded chunk would load it, so a bed that is left behind is not restored then. */
+    private boolean isBedChunkLoaded() {
+        return world.isChunkLoaded(bedLocation.getBlockX() >> CHUNK_SHIFT, bedLocation.getBlockZ() >> CHUNK_SHIFT);
     }
 
     private void broadcast(Supplier<PacketWrapper<?>> packet) {
@@ -472,16 +529,24 @@ final class PacketTwin implements Twin {
                 Packets.send(viewer, new WrapperPlayServerEntityMetadata(twinId, poseMetadata()));
             }
             if (age == RESEND_FIRST_TICKS || age == RESEND_SECOND_TICKS) {
-                if (type == PoseType.LEGS_UP) {
-                    Packets.send(viewer, new WrapperPlayServerEntityTeleport(vehicleId,
-                            new Vector3d(seatLocation.getX(), vehicleY, seatLocation.getZ()), vehicleYaw, 0.0f,
-                            false));
-                }
-                Packets.send(viewer, new WrapperPlayServerEntityTeleport(twinId,
-                        new Vector3d(seatLocation.getX(), twinY, seatLocation.getZ()), headReferenceYaw,
-                        player.getLocation().getPitch(), false));
+                sendPosition(viewer);
             }
         }
+    }
+
+    /** Teleports the twin (and the vehicle of LEGS_UP) to the current position for one viewer. */
+    private void sendPosition(Player viewer) {
+        if (type == PoseType.LEGS_UP) {
+            Packets.send(viewer, new WrapperPlayServerEntityTeleport(vehicleId,
+                    new Vector3d(seatLocation.getX(), vehicleY, seatLocation.getZ()), vehicleYaw, 0.0f, false));
+        }
+        Packets.send(viewer, new WrapperPlayServerEntityTeleport(twinId,
+                new Vector3d(seatLocation.getX(), twinY, seatLocation.getZ()), positionYaw(), initialPitch(),
+                false));
+    }
+
+    private float positionYaw() {
+        return type == PoseType.BELLYFLOP ? player.getLocation().getYaw() : headReferenceYaw;
     }
 
     private List<EntityData<?>> poseMetadata() {

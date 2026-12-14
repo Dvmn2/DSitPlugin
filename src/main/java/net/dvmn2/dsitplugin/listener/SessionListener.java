@@ -2,6 +2,7 @@ package net.dvmn2.dsitplugin.listener;
 
 import net.dvmn2.dsitplugin.CrawlManager;
 import net.dvmn2.dsitplugin.DSitSettings;
+import net.dvmn2.dsitplugin.GrabManager;
 import net.dvmn2.dsitplugin.Lang;
 import net.dvmn2.dsitplugin.OperationGuard;
 import net.dvmn2.dsitplugin.Permissions;
@@ -37,15 +38,17 @@ public final class SessionListener implements Listener {
     private final SitManager sit;
     private final PlayerSitManager playerSit;
     private final CrawlManager crawl;
+    private final GrabManager grabs;
 
     public SessionListener(Supplier<DSitSettings> settings, PluginKeys keys, OperationGuard guard, SitManager sit,
-                           PlayerSitManager playerSit, CrawlManager crawl) {
+                           PlayerSitManager playerSit, CrawlManager crawl, GrabManager grabs) {
         this.settings = settings;
         this.keys = keys;
         this.guard = guard;
         this.sit = sit;
         this.playerSit = playerSit;
         this.crawl = crawl;
+        this.grabs = grabs;
     }
 
     @EventHandler
@@ -118,6 +121,7 @@ public final class SessionListener implements Listener {
         for (Entity entity : entities) {
             sit.removeIfOrphan(entity);
             playerSit.removeIfOrphan(entity);
+            grabs.removeIfOrphan(entity);
         }
     }
 

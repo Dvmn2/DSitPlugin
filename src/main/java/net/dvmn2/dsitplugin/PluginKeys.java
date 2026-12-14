@@ -10,7 +10,7 @@ import org.jetbrains.annotations.Nullable;
 public final class PluginKeys {
 
     /** What a marked entity is used for. */
-    public enum Role { SEAT, SPACER }
+    public enum Role { SEAT, SPACER, ANCHOR }
 
     private final NamespacedKey roleKey;
 

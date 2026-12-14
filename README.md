@@ -26,24 +26,25 @@ Package `net.dvmn2.dsitplugin`:
 | `DSitSettings` | immutable snapshot of `config.yml` (nested records) |
 | `Lang` | RU/EN message tables (MiniMessage), `auto` picks the client locale |
 | `Permissions` | permission node constants |
-| `PluginKeys` | PDC key and role (`SEAT`, `SPACER`) of entities created by the plugin |
+| `PluginKeys` | PDC key and role (`SEAT`, `SPACER`, `ANCHOR`) of entities created by the plugin |
 | `OperationGuard` | marks entities the plugin is mounting, dismounting or teleporting, so listeners ignore own operations |
 | `WorldRules` | world blacklist/whitelist and `dsit.bypass.world` |
-| `SeatFactory` | spawns marker armor stands (seats on blocks and poses) and `Interaction` entities (spacers between stacked players) |
+| `SeatFactory` | spawns marker armor stands (seats on blocks and poses) and `Interaction` entities (spacers between stacked players, anchors of grabs) |
 | `PoseEffects` | side effects of a pose: invisible real player, twin lifecycle, rest reset, night skipping, snoring, nausea |
 | `Twin`, `TwinFactory` | the copy other players see; implemented in `packet` |
 | `CeilingRenderer`, `BarrierCeiling` | client-side crawl ceiling; the barrier version is the fallback without PacketEvents |
 | `SitRules` | stateless checks for a seat (blacklist, headroom, distance, ray trace) |
 | `SitManager` | seats on blocks and poses (a pose is a seat with a pose type): create, stop, validate, rotate, piston relocation |
 | `PlayerSitManager` | stacks of players: links, spacers, eject, get off |
+| `GrabManager` | grabs: a player held in a pose by an invisible `Interaction` anchor; per-tick upkeep (re-mount, twin follow), release on anchor removal |
 | `CrawlManager` | crawl state, client-side ceiling (through `CeilingRenderer`), corridor and double-sneak starts |
 | `DSitApiImpl` | implementation of the public API |
 | `DSitPlaceholderExpansion` | PlaceholderAPI expansion; loaded only if PlaceholderAPI is enabled |
 | `api` | public API: `DSitApi`, `Seat`, `SeatOptions`, result enums, `StopReason` |
 | `api.event` | Bukkit events (pre events are cancellable) |
-| `command.DSitCommand` | Brigadier trees `createSit()`, `createLay()`, `createLegsUp()`, `createBellyflop()`, `createSpin()` and `createCrawl()` |
+| `command.DSitCommand` | Brigadier trees `createSit()`, `createLay()`, `createLegsUp()`, `createBellyflop()`, `createSpin()`, `createCrawl()` and `createGrab()` |
 | `config.BlockEntryRegistry` | parser and index of block entries (`name;bonus[state]`, `#tag`) |
-| `listener` | `SitListener`, `PlayerSitListener`, `PoseListener`, `CrawlListener`, `BlockChangeListener`, `SessionListener` |
+| `listener` | `SitListener`, `PlayerSitListener`, `PoseListener`, `CrawlListener`, `BlockChangeListener`, `GrabListener`, `SessionListener` |
 | `model` | `SitSeat`, `PoseState`, `PlayerLink`, `CrawlState`, `TwinSpec`, `BlockKey` |
 | `storage.ToggleStore` | personal switches, YAML, ordered async atomic writes, a corrupt file is moved aside |
 | `util` | `SeatGeometry`, `CrawlGeometry`, `CorridorProbe`, `Angles`, `AtomicFiles` |
@@ -53,8 +54,8 @@ Threading: everything that touches the Bukkit API runs on the main thread. The o
 
 Lifecycle:
 
-1. `onEnable`: default config, settings, managers (constructor injection), listeners, commands (lifecycle event), API service, `ToggleStore.start()`, `SitManager.start()` (removes orphaned seat entities), `PlayerSitManager.start()`, PlaceholderAPI, `DSitLoadedEvent`.
-2. `onDisable`: placeholders, stacks (spacers removed), seats (entities teleported to the stand-up position, entities removed), crawls (ceilings restored), toggles (synchronous save).
+1. `onEnable`: default config, settings, managers (constructor injection), listeners, commands (lifecycle event), API service, `ToggleStore.start()`, `SitManager.start()` (removes orphaned seat entities), `PlayerSitManager.start()`, `GrabManager.start()` (removes orphaned anchors), PlaceholderAPI, `DSitLoadedEvent`.
+2. `onDisable`: placeholders, grabs (players released first, anchors removed), stacks (spacers removed), seats (entities teleported to the stand-up position, entities removed), crawls (ceilings restored), toggles (synchronous save).
 3. `/dsit reload`: `DSitReloadEvent` (cancellable), config and language, PlaceholderAPI re-registered. Active seats, stacks and crawls are kept.
 
 ## Public API
@@ -73,6 +74,7 @@ All methods must be called from the main thread. API calls do not check permissi
 | Sit | `isSitting`, `getSeat`, `getSeats`, `sit`, `moveSeat`, `stopSit` |
 | Poses | `isPosing`, `getPoseType`, `pose`, `arePosesAvailable` (a pose is a `Seat` with `getPoseType() != null`; `stopSit` ends it) |
 | PlayerSit | `isSittingOnPlayer`, `hasPlayerPassengers`, `sitOnPlayer`, `stopPlayerSit` |
+| Grab | `isGrabbed`, `getGrabAnchor`, `grab`, `release` (`stopSit` and every other way of getting up are refused for a grabbed player) |
 | Crawl | `isCrawling`, `startCrawl`, `stopCrawl` |
 | Toggles | `getToggle`, `setToggle` (`ToggleType`: `SIT`, `PLAYER_SIT`, `CRAWL`) |
 
@@ -86,19 +88,21 @@ Events (package `net.dvmn2.dsitplugin.api.event`):
 | `PrePoseStopEvent` / `PoseStopEvent` | if `reason.isCancellable()` / no | before / after a pose ends |
 | `PrePlayerSitEvent` / `PlayerSitEvent` | yes / no | before / after a player sits on a player |
 | `PrePlayerGetOffEvent` / `PlayerGetOffEvent` | if `reason.isCancellable()` / no | before / after stack links of a player are removed (one pair per stop) |
+| `PreGrabEvent` / `GrabEvent` | yes / no | before / after a player is grabbed |
+| `GrabReleaseEvent` | no | after a grabbed player was released and the anchor removed (`RELEASE`, `DEATH` or `DISCONNECT`) |
 | `PreCrawlEvent` / `CrawlEvent` | yes / no | before / after a crawl starts |
 | `PreCrawlStopEvent` / `CrawlStopEvent` | if `reason.isCancellable()` / no | before / after a crawl stops |
 | `DSitReloadEvent` | yes | before reload |
 | `DSitLoadedEvent` | no | after enable and after reload |
 
-`StopReason` carries two flags: `isCancellable()` (a "pre" event can veto) and `movesEntity()` (the entity is teleported to the stand-up position).
+`StopReason` carries two flags: `isCancellable()` (a "pre" event can veto) and `movesEntity()` (the entity is teleported to the stand-up position). `releasesGrab()` is true only for `RELEASE`, `DEATH` and `DISCONNECT`: the seat of a grabbed player ends for no other reason.
 
 | Reason | Cancellable | Moves entity |
 |---|---|---|
 | `BLOCK_BREAK`, `DAMAGE`, `GET_UP`, `KICKED` | yes | yes |
 | `ENVIRONMENT`, `SWITCH` | yes | no |
 | `API` | yes | yes |
-| `PLUGIN`, `DISCONNECT` | no | yes |
+| `PLUGIN`, `DISCONNECT`, `RELEASE` | no | yes |
 | `DEATH`, `GAMEMODE_CHANGE`, `TELEPORT` | no | no |
 
 ## Protocol
@@ -122,6 +126,7 @@ Entities created by the plugin are non-persistent (marker `ArmorStand` seats and
 - A pose hides the real player and shows a twin: the real player is made invisible and `hideEntity` hides it from every viewer except itself (equipment for the player itself is emptied every tick). The twin is a packet-only player entity with a random UUID, listed nowhere in the tab list. Lying poses need a fake white bed block at the world's minimum height in the seat column (`sendBlockChange`), sent before the twin; the client reads the bed facing to orient the sleeper. `LEGS_UP` additionally seats the twin on a packet-only invisible marker armor stand (a `marker` entity type is not created by the client). A client resets the pose of an entity that starts riding, so the pose is sent again 1 and 3 ticks after the spawn. All metadata indices live at the top of `PacketTwin` and are valid for 1.21.11 only (the avatar rework of 1.21.9 moved skin parts to 16).
 - A seat armor stand has maximum health 1: the client draws a health bar for a living vehicle, but with a maximum below 2 the heart count rounds to zero and the bar is not drawn. An `Interaction` seat would not show the bar either, but it does not turn the rider.
 - Seats on blocks are marker armor stands: the rider attaches at the stand's position and the body follows the stand's yaw (an `Interaction` entity did not turn the rider). Spacers between stacked players are `Interaction` entities; a rider attaches at the top of their hitbox minus the vanilla vehicle attachment of the player (0.6 blocks). Seat height is controlled by `SeatGeometry.ALIGN_BLOCKS`, spacer height by `SeatFactory.SPACER_BOX_HEIGHT_BLOCKS`.
+- A grab is a locked seat (`SitSeat.isLocked()`, an anchor is set). `/dgrab` spawns a non-persistent `Interaction` anchor (width 0.1, height `SeatGeometry.ALIGN_BLOCKS`, not responsive) at the feet of the target; the seat armor stand rides the anchor and the player rides the stand, so the server carries the player when something moves the anchor (`/tp`, `/ride`, a datapack, a plugin that keeps passengers, for example `TeleportFlag.EntityState.RETAIN_PASSENGERS`). `GrabManager` checks every tick that the chain is intact (it re-mounts if a teleport or a dismount broke it) and moves the twin with `Twin.moveTo`: teleport packets, and a new fake bed with the twin shown again once it is more than 8 blocks from its bed column. A locked seat is not in `byBlock`, so block changes, pistons, kicks and validation never touch it, and `SitManager.stop` refuses every reason except `RELEASE`, `DEATH` and `DISCONNECT`. A foreign teleport of a grabbed player is cancelled (`GrabListener`, `LOWEST`). A grab ends when the anchor becomes invalid (noticed within one tick), the anchor changes world, the seat entity disappears, the player dies or quits, `/dgrab release` or `DSitApi.release` is used, or the plugin is disabled; the player is then moved to the anchor position. Grabs are not saved across restarts or relogs.
 - `OperationGuard` is mandatory around every mount, dismount and teleport the plugin performs. Without it `SitListener` and `SessionListener` would treat the plugin's own operations as foreign and stop the seat.
 - Every cancellable `EntityDismountEvent` on a seat or spacer is cancelled and handled by the plugin, so the teleport to the stand-up position never runs inside a vanilla dismount. A dismount by a sneaking player is `GET_UP` (ignored if `get-up.on-sneak` is false); any other dismount (`/ride`, another plugin) is `PLUGIN`. `isCancellable()` is not used to tell sneaking from forced dismounts.
 - Block changes under a seat are caught twice: cancellable events veto the change if a listener refuses the stop; `SitManager` also compares `BlockData` with the creation snapshot every 10 ticks, which covers placement and physics. Pistons relocate seats and suppress validation for 6 ticks.
@@ -133,7 +138,7 @@ Entities created by the plugin are non-persistent (marker `ArmorStand` seats and
 - Intentionally dropped from the original design: WorldGuard, GriefPrevention and PlotSquared integrations, legacy language files, import of foreign data.
 - Handlers that mutate state run at `HIGH` or `HIGHEST` with `ignoreCancelled = true`; `HIGHEST` is used for the mount guard and the teleport cleanup so that later cancellation by other plugins is rare.
 
-Checks that need a running server:
+Checks that need a running server (items 11 to 14 cover grabs):
 
 1. Seat height (`SeatGeometry.ALIGN_BLOCKS`) and the rider following the seat yaw: verified for armor stands.
 2. Pose heights, measured on the floor, a full block, a carpet and a trapdoor, at scale 0.5, 1 and 2: `LAY` and `BELLYFLOP` back or chest on the floor, `LEGS_UP` back on the floor (the vehicle is placed exactly at the twin height because a sleeping rider has no attachment offset), `SPIN` standing on the floor.
@@ -145,6 +150,10 @@ Checks that need a running server:
 8. Sit then `/ride @s dismount`: the player stands on top of the block. With `get-up.on-sneak: false` sneaking must not get the player up, while `/ride @s dismount` still must.
 9. Piston push and pull (including sticky retract and chains of blocks) carry a seat; a pose ends.
 10. Without PacketEvents: poses report that they are unavailable, sitting and PlayerSit work, crawling uses barriers, the plugin enables without errors.
+11. Grab height: after `/dgrab <player> lay` the pose rests exactly where the player stood, as at a normal seat. If it is off, the passenger attachment of a marker armor stand on an `Interaction` differs from `SeatFactory.ANCHOR_BOX_HEIGHT_BLOCKS`.
+12. Moving the anchor with `/tp @e[type=interaction,limit=1,sort=nearest] ~ ~5 ~`, with `/ride <anchor> mount <admin>` and with a datapack: the player and the twin follow without flicker for every pose, also across a block column and farther than 8 blocks (the twin is shown again around a new bed). Moving the anchor to another world releases the player.
+13. Sneaking, `/ride @s dismount`, damage, `/dlay`, `/dsit`, a foreign `/tp`, a gamemode change and `DSitApi.stopSit` must not release a grabbed player; `/kill` of the anchor, `/dgrab release`, death, quitting and a server stop must, and no anchor or seat entity may stay behind.
+14. Grabbing a player who sits, lies, rides another player, crawls or sits in a boat.
 
 ## License
 

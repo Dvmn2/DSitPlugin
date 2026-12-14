@@ -124,6 +124,25 @@ public final class PoseEffects {
         return true;
     }
 
+    /**
+     * Moves the twin of a pose to a new supporting position.
+     *
+     * @return false if the twin failed and the pose must be ended
+     */
+    public boolean relocate(SitSeat seat, Location base) {
+        PoseState state = seat.getPoseState();
+        if (state == null) {
+            return true;
+        }
+        try {
+            state.getTwin().moveTo(base.getX(), base.getY(), base.getZ());
+        } catch (RuntimeException ex) {
+            logFailure("The pose twin failed to follow; ending the pose", ex);
+            return false;
+        }
+        return true;
+    }
+
     /** Ends the effects of a pose and restores the player. */
     public void end(SitSeat seat) {
         PoseState state = seat.getPoseState();

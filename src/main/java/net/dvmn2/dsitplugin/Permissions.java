@@ -19,6 +19,7 @@ public final class Permissions {
     public static final String KICK_POSE = "dsit.kick.pose";
     public static final String BYPASS_COMMAND = "dsit.bypass.command";
     public static final String BYPASS_WORLD = "dsit.bypass.world";
+    public static final String GRAB = "dsit.grab";
     public static final String RELOAD = "dsit.reload";
     public static final String TOGGLE_OTHERS = "dsit.toggle.others";
 

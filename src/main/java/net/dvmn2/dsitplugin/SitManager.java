@@ -25,6 +25,7 @@ import org.bukkit.block.BlockFace;
 import org.bukkit.block.data.BlockData;
 import org.bukkit.entity.ArmorStand;
 import org.bukkit.entity.Entity;
+import org.bukkit.entity.Interaction;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
 import org.bukkit.event.Event;
@@ -166,6 +167,9 @@ public final class SitManager {
 
     /** Seats an entity on a block or puts a player into a pose, firing the pre and post events. */
     public SitResult sit(LivingEntity entity, Block block, SeatOptions options, SitContext context) {
+        if (isLocked(entity.getUniqueId())) {
+            return SitResult.CANCELLED;
+        }
         PoseType pose = context.pose();
         if (pose != null && (!(entity instanceof Player) || !effects.isAvailable())) {
             return SitResult.FAILED;
@@ -195,7 +199,7 @@ public final class SitManager {
             return SitResult.FAILED;
         }
         SitSeat seat = new SitSeat(entity, seatEntity, block, placement.attach(), placement.stand(),
-                entityLocation.clone(), placement.rotating(), System.currentTimeMillis(), pose);
+                entityLocation.clone(), placement.rotating(), System.currentTimeMillis(), pose, null);
         register(seat);
         if (pose != null && !beginPose(seat, (Player) entity, placement, options)) {
             unregister(seat);
@@ -205,6 +209,53 @@ public final class SitManager {
         showHint(entity);
         callStarted(seat);
         return SitResult.SUCCESS;
+    }
+
+    /**
+     * Puts a player into a locked pose that follows an anchor. The seat entity rides the anchor, so whatever moves
+     * the anchor carries the player, and the twin is moved with it by {@link PoseEffects#relocate}. The seat is not
+     * registered on a block, so block changes, pistons and kicks do not touch it. The caller owns the anchor.
+     *
+     * @return SUCCESS, CANCELLED (the previous seat could not be ended) or FAILED
+     */
+    public SitResult grab(Player player, Interaction anchor, PoseType pose) {
+        if (!effects.isAvailable()) {
+            return SitResult.FAILED;
+        }
+        SitSeat old = byEntity.get(player.getUniqueId());
+        if (old != null && !stop(old, StopReason.SWITCH, false)) {
+            return SitResult.CANCELLED;
+        }
+        Location base = anchor.getLocation();
+        Location attach = base.clone().add(0.0, SeatGeometry.ALIGN_BLOCKS, 0.0);
+        Location look = player.getLocation();
+        attach.setYaw(look.getYaw());
+        attach.setPitch(0.0f);
+        ArmorStand seatEntity = factory.spawnSeat(attach);
+        if (seatEntity == null) {
+            return SitResult.FAILED;
+        }
+        if (!guard.test(seatEntity, () -> anchor.addPassenger(seatEntity))
+                || !guard.test(player, () -> seatEntity.addPassenger(player))) {
+            seatEntity.remove();
+            return SitResult.FAILED;
+        }
+        SitSeat seat = new SitSeat(player, seatEntity, base.getBlock(), attach, base.clone(), look.clone(), true,
+                System.currentTimeMillis(), pose, anchor);
+        register(seat);
+        if (!effects.begin(seat, player, attach, base.getY())) {
+            unregister(seat);
+            guard.run(player, seatEntity::remove);
+            return SitResult.FAILED;
+        }
+        callStarted(seat);
+        return SitResult.SUCCESS;
+    }
+
+    /** Returns true if the entity is held by a grab: its seat ignores every way of getting up but a release. */
+    public boolean isLocked(UUID entityId) {
+        SitSeat seat = byEntity.get(entityId);
+        return seat != null && seat.isLocked();
     }
 
     /** Handles the sit command: toggles the seat of the player or creates one under the feet. */
@@ -242,13 +293,17 @@ public final class SitManager {
     }
 
     /**
-     * Removes a seat or a pose.
+     * Removes a seat or a pose. The seat of a grabbed player is removed only for reasons with
+     * {@link StopReason#releasesGrab()}; for any other reason nothing happens.
      *
-     * @return false only if a listener cancelled the stop
+     * @return false if a listener cancelled the stop or the seat is locked and the reason does not release it
      */
     public boolean stop(SitSeat seat, StopReason reason, boolean teleport) {
         if (byEntity.get(seat.getEntity().getUniqueId()) != seat) {
             return true;
+        }
+        if (seat.isLocked() && !reason.releasesGrab()) {
+            return false;
         }
         if (callPreStop(seat, reason)) {
             return false;
@@ -348,7 +403,7 @@ public final class SitManager {
     private SitResult startFromCommand(Player player, @Nullable PoseType pose) {
         SitSeat existing = getSeat(player);
         if (existing != null) {
-            if (existing.getPoseType() != pose) {
+            if (existing.isLocked() || existing.getPoseType() != pose) {
                 return SitResult.NOT_NOW;
             }
             return stop(existing, StopReason.GET_UP, true) ? SitResult.STOPPED : SitResult.CANCELLED;
@@ -416,9 +471,15 @@ public final class SitManager {
     }
 
     private void moveToStand(SitSeat seat, LivingEntity entity) {
-        Location target = settings.get().getUp().returnToOrigin()
-                ? seat.getReturnLocation() : seat.getStandLocation();
         Location current = entity.getLocation();
+        Location target;
+        if (seat.isLocked()) {
+            // The anchor was moved, so the place the grab started at means nothing; stay where the anchor is.
+            Interaction anchor = seat.getAnchor();
+            target = anchor != null && anchor.isValid() ? anchor.getLocation() : current.clone();
+        } else {
+            target = settings.get().getUp().returnToOrigin() ? seat.getReturnLocation() : seat.getStandLocation();
+        }
         target.setYaw(current.getYaw());
         target.setPitch(current.getPitch());
         entity.teleport(target, PlayerTeleportEvent.TeleportCause.PLUGIN);
@@ -426,7 +487,9 @@ public final class SitManager {
 
     private void register(SitSeat seat) {
         byEntity.put(seat.getEntity().getUniqueId(), seat);
-        byBlock.computeIfAbsent(seat.getKey(), key -> new HashSet<>()).add(seat);
+        if (!seat.isLocked()) {
+            byBlock.computeIfAbsent(seat.getKey(), key -> new HashSet<>()).add(seat);
+        }
         seatEntityIds.add(seat.getSeatEntity().getUniqueId());
     }
 
@@ -496,18 +559,19 @@ public final class SitManager {
         boolean validate = tickCounter % VALIDATE_INTERVAL_TICKS == 0;
         for (SitSeat seat : new ArrayList<>(byEntity.values())) {
             LivingEntity entity = seat.getEntity();
+            StopReason failure = seat.isLocked() ? StopReason.RELEASE : StopReason.PLUGIN;
             if (!seat.getSeatEntity().isValid() || !entity.isValid()) {
-                stop(seat, StopReason.PLUGIN, entity.isValid());
+                stop(seat, failure, entity.isValid());
                 continue;
             }
             if (seat.isRotating()) {
                 rotate(seat);
             }
             if (seat.isPose() && !effects.tick(seat, tickCounter)) {
-                stop(seat, StopReason.PLUGIN, true);
+                stop(seat, failure, true);
                 continue;
             }
-            if (validate && tickCounter >= seat.getGraceUntilTick()) {
+            if (validate && !seat.isLocked() && tickCounter >= seat.getGraceUntilTick()) {
                 validateBlock(seat);
             }
         }

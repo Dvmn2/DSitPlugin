@@ -8,6 +8,7 @@ import net.dvmn2.dsitplugin.api.event.DSitReloadEvent;
 import net.dvmn2.dsitplugin.command.DSitCommand;
 import net.dvmn2.dsitplugin.listener.BlockChangeListener;
 import net.dvmn2.dsitplugin.listener.CrawlListener;
+import net.dvmn2.dsitplugin.listener.GrabListener;
 import net.dvmn2.dsitplugin.listener.PlayerSitListener;
 import net.dvmn2.dsitplugin.listener.PoseListener;
 import net.dvmn2.dsitplugin.listener.SessionListener;
@@ -22,7 +23,7 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
 
-/** DSit: sitting on blocks, sitting on players and crawling. */
+/** DSit: sitting on blocks, sitting on players, poses, crawling and grabbing players. */
 public final class DSitPlugin extends JavaPlugin {
 
     private static final String PLACEHOLDER_API = "PlaceholderAPI";
@@ -33,6 +34,7 @@ public final class DSitPlugin extends JavaPlugin {
     private SitManager sit;
     private PlayerSitManager playerSit;
     private CrawlManager crawl;
+    private GrabManager grab;
     private PoseEffects poseEffects;
     private @Nullable Runnable placeholderCleanup;
 
@@ -48,11 +50,12 @@ public final class DSitPlugin extends JavaPlugin {
         registerListeners(keys, guard, worldRules);
         registerCommands();
         getServer().getServicesManager().register(DSitApi.class,
-                new DSitApiImpl(sit, playerSit, crawl, toggles, poseEffects), this, ServicePriority.Normal);
+                new DSitApiImpl(sit, playerSit, crawl, grab, toggles, poseEffects), this, ServicePriority.Normal);
 
         toggles.start();
         sit.start();
         playerSit.start();
+        grab.start();
         refreshPlaceholders();
         getServer().getPluginManager().callEvent(new DSitLoadedEvent());
         getLogger().info("DSit " + getPluginMeta().getVersion() + " enabled");
@@ -63,6 +66,9 @@ public final class DSitPlugin extends JavaPlugin {
         if (placeholderCleanup != null) {
             placeholderCleanup.run();
             placeholderCleanup = null;
+        }
+        if (grab != null) {
+            grab.shutdown();
         }
         if (playerSit != null) {
             playerSit.shutdown();
@@ -121,6 +127,7 @@ public final class DSitPlugin extends JavaPlugin {
         sit = new SitManager(this, this::settings, keys, factory, guard, toggles, rules, poseEffects,
                 crawl::isCrawling);
         playerSit = new PlayerSitManager(this, this::settings, keys, factory, guard, sit);
+        grab = new GrabManager(this, keys, guard, factory, sit, playerSit, crawl, poseEffects);
     }
 
     private void registerListeners(PluginKeys keys, OperationGuard guard, WorldRules worldRules) {
@@ -131,11 +138,13 @@ public final class DSitPlugin extends JavaPlugin {
         pluginManager.registerEvents(new CrawlListener(this::settings, crawl), this);
         pluginManager.registerEvents(new PoseListener(this::settings, sit), this);
         pluginManager.registerEvents(new BlockChangeListener(sit), this);
-        pluginManager.registerEvents(new SessionListener(this::settings, keys, guard, sit, playerSit, crawl), this);
+        pluginManager.registerEvents(new GrabListener(grab, guard), this);
+        pluginManager.registerEvents(new SessionListener(this::settings, keys, guard, sit, playerSit, crawl, grab),
+                this);
     }
 
     private void registerCommands() {
-        DSitCommand command = new DSitCommand(this, this::settings, sit, crawl, toggles);
+        DSitCommand command = new DSitCommand(this, this::settings, sit, crawl, grab, toggles);
         getLifecycleManager().registerEventHandler(LifecycleEvents.COMMANDS, event -> {
             Commands registrar = event.registrar();
             registrar.register(command.createSit(), "Sit down or get up", List.of("sit"));
@@ -144,6 +153,7 @@ public final class DSitPlugin extends JavaPlugin {
             registrar.register(command.createBellyflop(), "Lie face down", List.of("bellyflop"));
             registrar.register(command.createSpin(), "Spin", List.of("spin"));
             registrar.register(command.createCrawl(), "Start or stop crawling", List.of("crawl"));
+            registrar.register(command.createGrab(), "Hold players in a pose at an anchor", List.of("grab"));
         });
     }
 

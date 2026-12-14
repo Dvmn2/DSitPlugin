@@ -1,6 +1,6 @@
 package net.dvmn2.dsitplugin.api;
 
-/** Why a seat, a player stack link or a crawl was stopped. */
+/** Why a seat, a player stack link, a crawl or a grab was stopped. */
 public enum StopReason {
     /** The supporting block was broken, burnt, exploded or replaced. */
     BLOCK_BREAK(true, true),
@@ -25,7 +25,9 @@ public enum StopReason {
     /** The entity was teleported. */
     TELEPORT(false, false),
     /** The player left the server. */
-    DISCONNECT(false, true);
+    DISCONNECT(false, true),
+    /** A grab ended: an administrator or a plugin released the player, or the grab anchor disappeared. */
+    RELEASE(false, true);
 
     private final boolean cancellable;
     private final boolean movesEntity;
@@ -43,5 +45,13 @@ public enum StopReason {
     /** Returns true if the entity is moved to the stand-up position after a seat is removed. */
     public boolean movesEntity() {
         return movesEntity;
+    }
+
+    /**
+     * Returns true if the reason may end the seat of a grabbed player. Every other reason is ignored while the
+     * player is grabbed: a grab ends only through {@link #RELEASE}, death or disconnect.
+     */
+    public boolean releasesGrab() {
+        return this == RELEASE || this == DEATH || this == DISCONNECT;
     }
 }

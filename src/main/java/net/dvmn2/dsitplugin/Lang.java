@@ -41,7 +41,11 @@ public final class Lang {
         FEATURE_PLAYERSIT,
         FEATURE_CRAWL,
         STATE_ON,
-        STATE_OFF
+        STATE_OFF,
+        GRAB_DONE,
+        GRAB_FAILED,
+        GRAB_RELEASED,
+        GRAB_NOT_HELD
     }
 
     private static final MiniMessage MINI = MiniMessage.miniMessage();
@@ -82,6 +86,11 @@ public final class Lang {
         put(Key.FEATURE_CRAWL, "автоползание", "automatic crawling");
         put(Key.STATE_ON, "включена", "on");
         put(Key.STATE_OFF, "выключена", "off");
+        put(Key.GRAB_DONE, "<green>Игрок <player> удерживается в позе <pose>.",
+                "<green><player> is held in the <pose> pose.");
+        put(Key.GRAB_FAILED, "<red>Не удалось схватить игрока <player>.", "<red>Could not grab <player>.");
+        put(Key.GRAB_RELEASED, "<green>Игрок <player> отпущен.", "<green><player> was released.");
+        put(Key.GRAB_NOT_HELD, "<yellow>Игрок <player> не удерживается.", "<yellow><player> is not grabbed.");
         verify();
     }
 

@@ -6,6 +6,16 @@ public interface Twin {
     /** Advances the twin by one tick: viewer synchronisation, rotation, equipment, skin settings. */
     void tick(long tick);
 
+    /**
+     * Moves the twin to a new supporting position, as when the anchor of a grab moves. Cheap to call every tick:
+     * nothing is sent if the position did not change.
+     *
+     * @param x     X of the pose centre
+     * @param baseY height of the supporting surface
+     * @param z     Z of the pose centre
+     */
+    void moveTo(double x, double baseY, double z);
+
     /** Plays the damage animation on the twin. */
     void showDamage();
 
