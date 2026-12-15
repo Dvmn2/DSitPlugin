@@ -104,11 +104,11 @@ public final class GrabManager {
     }
 
     /**
-     * Holds a player in a pose at an anchor spawned at the player's feet. A previous grab of the player is
-     * replaced; a seat, a stack, a crawl or a foreign vehicle is ended first.
+     * Holds a player in a pose, or sitting if the pose is null, at an anchor spawned at the player's feet. A
+     * previous grab of the player is replaced; a seat, a stack, a crawl or a foreign vehicle is ended first.
      */
-    public GrabResult grab(Player player, PoseType type) {
-        if (!poses.isAvailable()) {
+    public GrabResult grab(Player player, @Nullable PoseType type) {
+        if (type != null && !poses.isAvailable()) {
             return GrabResult.UNAVAILABLE;
         }
         if (!player.isOnline() || !player.isValid() || player.isDead()

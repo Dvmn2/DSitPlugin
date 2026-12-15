@@ -113,16 +113,17 @@ public interface DSitApi {
     @Nullable Interaction getGrabAnchor(Player player);
 
     /**
-     * Holds a player in a pose. The player cannot get up and follows an invisible {@link Interaction} anchor
+     * Holds a player in a pose, or sitting if the type is null (plain sitting needs no PacketEvents). The player
+     * cannot get up and follows an invisible {@link Interaction} anchor
      * spawned at the player's feet; the anchor is moved by commands or other plugins, not by DSit. The grab ends
      * when the anchor is removed, on {@link #release}, death or disconnect. Whatever the player was doing
      * (sitting, a pose, a stack, crawling) is ended first. Other ways of getting up, such as sneaking,
      * teleports and {@link #stopSit}, are ignored while the grab lasts.
      *
-     * @return SUCCESS, CANCELLED (a pre event was cancelled), UNAVAILABLE (PacketEvents is not installed),
-     *         INVALID_TARGET or FAILED
+     * @return SUCCESS, CANCELLED (a pre event was cancelled), UNAVAILABLE (a pose was asked for and PacketEvents
+     *         is not installed), INVALID_TARGET or FAILED
      */
-    GrabResult grab(Player player, PoseType type);
+    GrabResult grab(Player player, @Nullable PoseType type);
 
     /**
      * Releases a grabbed player and removes the anchor.

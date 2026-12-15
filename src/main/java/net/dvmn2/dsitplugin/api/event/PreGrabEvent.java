@@ -5,6 +5,7 @@ import org.bukkit.entity.Player;
 import org.bukkit.event.Cancellable;
 import org.bukkit.event.Event;
 import org.bukkit.event.HandlerList;
+import org.jetbrains.annotations.Nullable;
 
 /** Fired before a player is grabbed; cancel to prevent it. */
 public final class PreGrabEvent extends Event implements Cancellable {
@@ -12,10 +13,10 @@ public final class PreGrabEvent extends Event implements Cancellable {
     private static final HandlerList HANDLERS = new HandlerList();
 
     private final Player player;
-    private final PoseType pose;
+    private final @Nullable PoseType pose;
     private boolean cancelled;
 
-    public PreGrabEvent(Player player, PoseType pose) {
+    public PreGrabEvent(Player player, @Nullable PoseType pose) {
         this.player = player;
         this.pose = pose;
     }
@@ -29,8 +30,8 @@ public final class PreGrabEvent extends Event implements Cancellable {
         return player;
     }
 
-    /** Returns the pose the player would be held in. */
-    public PoseType getPose() {
+    /** Returns the pose the player would be held in, or null if the player would be held sitting. */
+    public @Nullable PoseType getPose() {
         return pose;
     }
 

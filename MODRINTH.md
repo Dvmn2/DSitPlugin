@@ -9,7 +9,7 @@ Paper plugin that lets players sit on stairs, slabs and carpets, sit on each oth
 - Sit on other players. Stacks of several players are supported, with an optional size limit.
 - Lie down, lie with the legs up, lie face down or spin with `/lay`, `/legsup`, `/bellyflop` and `/spin` (needs PacketEvents).
 - Crawl with `/crawl`, automatically when sneaking in front of a one-block-high passage, or by sneaking twice while looking down.
-- Hold a player in a pose with `/grab` (administrators): the player cannot get up and follows an invisible anchor entity until it is removed.
+- Hold a player sitting or in a pose with `/grab` (administrators): the player cannot get up and follows an invisible anchor entity until it is removed.
 - Per-player switches for each feature.
 - Command blacklist while sitting, world blacklist and whitelist.
 - PlaceholderAPI placeholders and a developer API with events.
@@ -43,7 +43,7 @@ Paper plugin that lets players sit on stairs, slabs and carpets, sit on each oth
 | `/dcrawl`, `/crawl` | `dsit.crawl` | Start or stop crawling |
 | `/dcrawl toggle [on\|off]` | `dsit.crawl.toggle` | Switch automatic crawling for yourself |
 | `/dcrawl toggle <targets> [on\|off]` | `dsit.toggle.others` | Same, for other players |
-| `/dgrab`, `/grab` `<targets> <lay\|legsup\|bellyflop\|spin>` | `dsit.grab` | Hold players in a pose at an invisible anchor (an `Interaction` entity) spawned at their feet |
+| `/dgrab`, `/grab` `<targets> <sit\|lay\|legsup\|bellyflop\|spin>` | `dsit.grab` | Hold players sitting or in a pose at an invisible anchor (an `Interaction` entity) spawned at their feet |
 | `/dgrab release <targets>` | `dsit.grab` | Release grabbed players |
 
 Without `on` or `off` the switch is inverted.

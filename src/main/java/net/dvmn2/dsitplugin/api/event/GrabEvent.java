@@ -5,6 +5,7 @@ import org.bukkit.entity.Interaction;
 import org.bukkit.entity.Player;
 import org.bukkit.event.Event;
 import org.bukkit.event.HandlerList;
+import org.jetbrains.annotations.Nullable;
 
 /** Fired after a player was grabbed. */
 public final class GrabEvent extends Event {
@@ -12,10 +13,10 @@ public final class GrabEvent extends Event {
     private static final HandlerList HANDLERS = new HandlerList();
 
     private final Player player;
-    private final PoseType pose;
+    private final @Nullable PoseType pose;
     private final Interaction anchor;
 
-    public GrabEvent(Player player, PoseType pose, Interaction anchor) {
+    public GrabEvent(Player player, @Nullable PoseType pose, Interaction anchor) {
         this.player = player;
         this.pose = pose;
         this.anchor = anchor;
@@ -30,8 +31,8 @@ public final class GrabEvent extends Event {
         return player;
     }
 
-    /** Returns the pose the player is held in. */
-    public PoseType getPose() {
+    /** Returns the pose the player is held in, or null if the player is held sitting. */
+    public @Nullable PoseType getPose() {
         return pose;
     }
 

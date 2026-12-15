@@ -140,7 +140,7 @@ final class DSitApiImpl implements DSitApi {
     }
 
     @Override
-    public GrabResult grab(Player player, PoseType type) {
+    public GrabResult grab(Player player, @Nullable PoseType type) {
         return grab.grab(player, type);
     }
 

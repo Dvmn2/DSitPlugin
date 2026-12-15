@@ -46,7 +46,7 @@ import java.util.function.Supplier;
  * /dcrawl                                        start or stop crawling        dsit.crawl
  * /dcrawl toggle [on|off]                        automatic crawling            dsit.crawl.toggle
  * /dcrawl toggle &lt;targets&gt; [on|off]               same, for other players       dsit.toggle.others
- * /dgrab &lt;targets&gt; &lt;lay|legsup|bellyflop|spin&gt;  hold players in a pose        dsit.grab
+ * /dgrab &lt;targets&gt; &lt;sit|lay|legsup|bellyflop|spin&gt;  hold players in a pose        dsit.grab
  * /dgrab release &lt;targets&gt;                      release grabbed players       dsit.grab
  * </pre>
  * Short aliases: {@code /sit}, {@code /lay}, {@code /layback}, {@code /legsup}, {@code /bellyflop},
@@ -58,6 +58,7 @@ public final class DSitCommand {
     private static final String SUBCOMMAND_ON = "on";
     private static final String SUBCOMMAND_OFF = "off";
     private static final String SUBCOMMAND_RELEASE = "release";
+    private static final String SUBCOMMAND_SIT = "sit";
 
     private final DSitPlugin plugin;
     private final Supplier<DSitSettings> settings;
@@ -125,6 +126,7 @@ public final class DSitCommand {
     public LiteralCommandNode<CommandSourceStack> createGrab() {
         RequiredArgumentBuilder<CommandSourceStack, PlayerSelectorArgumentResolver> targets =
                 Commands.argument(ARG_TARGETS, ArgumentTypes.players());
+        targets.then(Commands.literal(SUBCOMMAND_SIT).executes(ctx -> runGrab(ctx, null)));
         for (PoseType type : PoseType.values()) {
             targets.then(Commands.literal(literalOf(type)).executes(ctx -> runGrab(ctx, type)));
         }
@@ -210,9 +212,9 @@ public final class DSitCommand {
         return Command.SINGLE_SUCCESS;
     }
 
-    private int runGrab(CommandContext<CommandSourceStack> ctx, PoseType type) {
+    private int runGrab(CommandContext<CommandSourceStack> ctx, @Nullable PoseType type) {
         CommandSender sender = ctx.getSource().getSender();
-        if (!plugin.arePosesAvailable()) {
+        if (type != null && !plugin.arePosesAvailable()) {
             Lang.send(sender, Lang.Key.ERROR_POSES_UNAVAILABLE);
             return 0;
         }
@@ -227,7 +229,7 @@ public final class DSitCommand {
             if (result == GrabResult.SUCCESS) {
                 done++;
                 Lang.send(sender, Lang.Key.GRAB_DONE, Lang.text("player", target.getName()),
-                        Lang.text("pose", literalOf(type)));
+                        Lang.text("pose", type == null ? SUBCOMMAND_SIT : literalOf(type)));
             } else {
                 Lang.send(sender, Lang.Key.GRAB_FAILED, Lang.text("player", target.getName()));
             }

@@ -212,14 +212,15 @@ public final class SitManager {
     }
 
     /**
-     * Puts a player into a locked pose that follows an anchor. The seat entity rides the anchor, so whatever moves
-     * the anchor carries the player, and the twin is moved with it by {@link PoseEffects#relocate}. The seat is not
-     * registered on a block, so block changes, pistons and kicks do not touch it. The caller owns the anchor.
+     * Puts a player into a locked seat that follows an anchor: a pose, or plain sitting if the pose is null. The
+     * seat entity rides the anchor, so whatever moves the anchor carries the player, and the twin of a pose is
+     * moved with it by {@link PoseEffects#relocate}. The seat is not registered on a block, so block changes,
+     * pistons and kicks do not touch it. The caller owns the anchor.
      *
      * @return SUCCESS, CANCELLED (the previous seat could not be ended) or FAILED
      */
-    public SitResult grab(Player player, Interaction anchor, PoseType pose) {
-        if (!effects.isAvailable()) {
+    public SitResult grab(Player player, Interaction anchor, @Nullable PoseType pose) {
+        if (pose != null && !effects.isAvailable()) {
             return SitResult.FAILED;
         }
         SitSeat old = byEntity.get(player.getUniqueId());
@@ -243,7 +244,7 @@ public final class SitManager {
         SitSeat seat = new SitSeat(player, seatEntity, base.getBlock(), attach, base.clone(), look.clone(), true,
                 System.currentTimeMillis(), pose, anchor);
         register(seat);
-        if (!effects.begin(seat, player, attach, base.getY())) {
+        if (pose != null && !effects.begin(seat, player, attach, base.getY())) {
             unregister(seat);
             guard.run(player, seatEntity::remove);
             return SitResult.FAILED;
