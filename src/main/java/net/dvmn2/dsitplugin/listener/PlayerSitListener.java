@@ -102,7 +102,7 @@ public final class PlayerSitListener implements Listener {
             return false;
         }
         Player top = playerSit.topOf(target);
-        if (top == null || !isSeatable(top, config) || !isSeatable(target, config)) {
+        if (top == null || !rider.canSee(top) || !isSeatable(top, config) || !isSeatable(target, config)) {
             return false;
         }
         if (!toggles.get(ToggleType.PLAYER_SIT, rider.getUniqueId())

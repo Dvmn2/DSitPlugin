@@ -59,8 +59,8 @@ import java.util.UUID;
 import java.util.function.Supplier;
 
 /**
- * The copy of a posing player that exists only in packets. The real player stays on the server in a seat, is
- * hidden from the viewers and replaced by this twin in the pose. This class is only loaded when PacketEvents is
+ * The copy of a posing player that exists only in packets. The real player stays on the server in a seat; the
+ * viewers do not get it (see {@link RealPlayerFilter}) and see this twin in the pose instead. This class is only loaded when PacketEvents is
  * present. Main thread only.
  */
 final class PacketTwin implements Twin {
@@ -99,12 +99,14 @@ final class PacketTwin implements Twin {
     // The fake bed of a lying twin must stay in a chunk the viewer has loaded, so a twin that moved farther than
     // this from its bed column is shown again around a new bed. Blocks.
     private static final double BED_REBASE_DISTANCE_BLOCKS = 8.0;
-    // Viewers and the appearance (equipment, skin layers, invisibility) change rarely, so they are checked every
-    // few ticks. The rotation and the position resends stay per tick.
+    // The appearance (equipment, skin layers, invisibility) changes rarely, so it is checked every few ticks.
+    // The viewers (a player may vanish or leave) the rotation and the position resends are handled per tick.
     private static final long SLOW_UPDATE_INTERVAL_TICKS = 5L;
 
     private final Plugin plugin;
     private final Player player;
+    private final int realId;
+    private final RealPlayerFilter filter;
     private final PoseType type;
     private final World world;
     private final Location seatLocation;
@@ -133,9 +135,11 @@ final class PacketTwin implements Twin {
     private boolean lastInvisible;
     private boolean destroyed;
 
-    PacketTwin(Plugin plugin, TwinSpec spec) {
+    PacketTwin(Plugin plugin, TwinSpec spec, RealPlayerFilter filter) {
         this.plugin = plugin;
+        this.filter = filter;
         this.player = spec.player();
+        this.realId = player.getEntityId();
         this.type = spec.type();
         this.world = spec.world();
         this.direction = spec.direction();
@@ -172,9 +176,7 @@ final class PacketTwin implements Twin {
         }
         clock++;
         boolean slowUpdate = clock % SLOW_UPDATE_INTERVAL_TICKS == 0;
-        if (slowUpdate) {
-            syncViewers();
-        }
+        syncViewers();
         updateRotation();
         if (slowUpdate) {
             updateAppearance();
@@ -230,6 +232,7 @@ final class PacketTwin implements Twin {
             }
         }
         shown.clear();
+        filter.clear(realId);
     }
 
     private double twinHeight(double base) {
@@ -288,7 +291,8 @@ final class PacketTwin implements Twin {
             Player viewer = Bukkit.getPlayer(id);
             if (viewer == null) {
                 shown.remove(id);
-            } else if (!isStillInRange(viewer)) {
+                filter.remove(realId, id);
+            } else if (!isStillEligible(viewer)) {
                 hide(viewer);
             }
         }
@@ -298,8 +302,9 @@ final class PacketTwin implements Twin {
         return candidate.equals(player) || (candidate.canSee(player) && isInRange(candidate));
     }
 
-    private boolean isStillInRange(Player viewer) {
-        return viewer.equals(player) || isInRange(viewer);
+    /** A viewer keeps the twin only while it can see the player (vanish) and is in range. */
+    private boolean isStillEligible(Player viewer) {
+        return viewer.equals(player) || (viewer.canSee(player) && isInRange(viewer));
     }
 
     private boolean isInRange(Player viewer) {
@@ -332,7 +337,7 @@ final class PacketTwin implements Twin {
             Packets.send(viewer, new WrapperPlayServerSetPassengers(vehicleId, new int[] {twinId}));
         }
         if (!viewer.equals(player)) {
-            viewer.hideEntity(plugin, player);
+            conceal(viewer);
         }
         shown.put(viewer.getUniqueId(), clock);
         lastShownClock = clock;
@@ -350,6 +355,25 @@ final class PacketTwin implements Twin {
             viewer.sendBlockChange(bedLocation, bedLocation.getBlock().getBlockData());
         }
         if (!viewer.equals(player)) {
+            reveal(viewer);
+        }
+    }
+
+    /** Removes the real player from the viewer's client and keeps the server from sending it again. */
+    private void conceal(Player viewer) {
+        filter.add(realId, viewer.getUniqueId());
+        Packets.send(viewer, new WrapperPlayServerDestroyEntities(realId));
+    }
+
+    /**
+     * Lets the viewer get the real player again. The server never noticed the concealment, so it has to be made to
+     * spawn the entity anew: hiding and showing it in the same tick does that. This needs the plugin to be enabled;
+     * while it is being disabled the viewer gets the real player when it comes into range again.
+     */
+    private void reveal(Player viewer) {
+        filter.remove(realId, viewer.getUniqueId());
+        if (plugin.isEnabled() && viewer.isOnline()) {
+            viewer.hideEntity(plugin, player);
             viewer.showEntity(plugin, player);
         }
     }

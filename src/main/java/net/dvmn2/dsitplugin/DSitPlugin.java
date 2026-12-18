@@ -79,6 +79,9 @@ public final class DSitPlugin extends JavaPlugin {
         if (crawl != null) {
             crawl.shutdown();
         }
+        if (poseEffects != null) {
+            poseEffects.close();
+        }
         if (toggles != null) {
             toggles.shutdown();
         }

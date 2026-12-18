@@ -7,4 +7,7 @@ public interface TwinFactory {
 
     /** Creates a twin and shows it to the players around. */
     Twin create(TwinSpec spec);
+
+    /** Releases what the factory registered, such as packet listeners. Called once, after the last twin ended. */
+    void close();
 }

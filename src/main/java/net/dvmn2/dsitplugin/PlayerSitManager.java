@@ -144,6 +144,10 @@ public final class PlayerSitManager {
                 || isInVehicleChain(rider, top) || isInVehicleChain(top, rider)) {
             return PlayerSitResult.INVALID_TARGET;
         }
+        if (!rider.canSee(top)) {
+            // The top of the stack is vanished for the rider: sitting there would reveal it.
+            return PlayerSitResult.INVALID_TARGET;
+        }
         PrePlayerSitEvent pre = new PrePlayerSitEvent(rider, top);
         plugin.getServer().getPluginManager().callEvent(pre);
         if (pre.isCancelled()) {

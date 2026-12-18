@@ -27,7 +27,7 @@ import java.util.function.Supplier;
 import java.util.logging.Level;
 
 /**
- * Everything a pose does besides seating: hides the real player, shows the twin, applies the side effects
+ * Everything a pose does besides seating: replaces the real player by the twin for the viewers, applies the side effects
  * (rest reset, night skipping, snoring, nausea) and undoes them. Main thread only.
  */
 public final class PoseEffects {
@@ -38,6 +38,8 @@ public final class PoseEffects {
     private static final long SNORE_INTERVAL_TICKS = 90L;
     private static final float SNORE_VOLUME = 1.5f;
     private static final float SNORE_PITCH = 0.5f;
+    // A sound with a volume above 1 is heard up to 16 blocks times the volume away.
+    private static final double SNORE_RANGE_PER_VOLUME_BLOCKS = 16.0;
     private static final int NAUSEA_DURATION_TICKS = 120;
     private static final int NAUSEA_AMPLIFIER = 2;
     private static final EquipmentSlot[] VISIBLE_SLOTS = {EquipmentSlot.HAND, EquipmentSlot.OFF_HAND,
@@ -143,6 +145,13 @@ public final class PoseEffects {
         return true;
     }
 
+    /** Releases the twin factory. Call after every pose ended. */
+    public void close() {
+        if (factory != null) {
+            factory.close();
+        }
+    }
+
     /** Ends the effects of a pose and restores the player. */
     public void end(SitSeat seat) {
         PoseState state = seat.getPoseState();
@@ -186,8 +195,15 @@ public final class PoseEffects {
             return;
         }
         state.setLastSnoreTick(tick);
+        // Only the players who can see the sleeper hear the snoring, so a vanished player stays unheard.
         Location point = seat.getSeatLocation();
-        point.getWorld().playSound(point, Sound.ENTITY_FOX_SLEEP, SoundCategory.PLAYERS, SNORE_VOLUME, SNORE_PITCH);
+        double range = SNORE_RANGE_PER_VOLUME_BLOCKS * SNORE_VOLUME;
+        for (Player listener : point.getWorld().getPlayers()) {
+            if ((listener.equals(player) || listener.canSee(player))
+                    && listener.getLocation().distanceSquared(point) <= range * range) {
+                listener.playSound(point, Sound.ENTITY_FOX_SLEEP, SoundCategory.PLAYERS, SNORE_VOLUME, SNORE_PITCH);
+            }
+        }
     }
 
     /** Logs a twin failure with the stack trace the first time and briefly afterwards. */
